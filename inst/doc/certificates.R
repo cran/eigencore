@@ -27,9 +27,7 @@ cat(sprintf(
 ))
 
 ## ----helpers, include = FALSE-------------------------------------------------
-# Shared plotting helper. Kept out of the reader's view: the reader sees
-# the API call and the picture, never the plotting boilerplate.
-ec_blue <- "#2166ac"; ec_red <- "#b2182b"; ec_tol <- "#ef8a62"
+ec_blue <- "#2166ac"; ec_red <- "#b2182b"; ec_tol <- "#ef8a62"; ec_grey <- "grey78"
 
 # Per-pair backward error as a stem/dot plot, against the tolerance line.
 # Converged pairs are blue, failed pairs red.
@@ -66,7 +64,7 @@ fit  <- eig_partial(A, k = 5, target = largest())
 cert <- fit$certificate
 cert
 
-## ----anatomy-bars, echo = FALSE, fig.cap = "Per-pair backward error for the five returned eigenpairs. The `max_backward_error` field is simply the height of the tallest stem; `passed` is TRUE because every stem falls below the tolerance line.", fig.alt = "Stem plot of backward error for five eigenpairs on a log scale, all falling well below the dashed tolerance line."----
+## ----anatomy-bars, echo = FALSE, fig.cap = "Per-pair backward error for the five returned eigenpairs. The `max_backward_error` field is simply the height of the tallest stem; `passed` is TRUE because every stem clears the tolerance line.", fig.alt = "Stem plot of backward error for five eigenpairs on a log scale, all falling well below the dashed tolerance line."----
 plot_backward_error(cert)
 
 ## ----pass-vs-fail-fits--------------------------------------------------------

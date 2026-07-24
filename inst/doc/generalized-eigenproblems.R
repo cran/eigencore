@@ -6,34 +6,10 @@ knitr::opts_chunk$set(
   collapse = TRUE,
   comment = "#>",
   message = FALSE,
-  warning = FALSE,
-  fig.width = 7,
-  fig.height = 4.1,
-  fig.align = "center",
-  out.width = "92%",
-  dpi = 100
+  warning = FALSE
 )
 library(eigencore)
 library(Matrix)
-
-# Shared plotting helper. Kept out of the reader's view: the reader sees
-# the API call and the picture, never the plotting boilerplate.
-ec_blue <- "#2166ac"; ec_grey <- "grey78"
-
-# A computed slice (blue) drawn on top of the full dense spectrum (grey).
-plot_spectrum <- function(all_vals, computed, computed_ranks = seq_along(computed),
-                          ylab = "value", main = NULL) {
-  s <- sort(all_vals, decreasing = TRUE)
-  k <- length(computed)
-  op <- par(mar = c(4, 4.6, if (is.null(main)) 1 else 2.4, 1)); on.exit(par(op))
-  plot(seq_along(s), s, pch = 19, cex = 0.4, col = ec_grey, bty = "n",
-       xlab = "rank (largest to smallest)", ylab = ylab, main = main)
-  points(computed_ranks, sort(computed, decreasing = TRUE),
-         pch = 19, cex = 1.2, col = ec_blue)
-  legend("topright", c("full spectrum (dense reference)", "computed by eigencore"),
-         pch = 19, pt.cex = c(0.7, 1.2), col = c(ec_grey, ec_blue),
-         bty = "n", cex = 0.9)
-}
 
 ## ----albers-classes, echo=FALSE, results='asis'-------------------------------
 cat(sprintf(
@@ -62,28 +38,15 @@ stopifnot(
 )
 
 ## ----partial-spd--------------------------------------------------------------
-n <- 150
-A_wide <- diag(seq(1, 150, length.out = n))
-B_wide <- diag(seq(1, 2, length.out = n))
-
-part <- eig_partial(A_wide, B = B_wide, k = 5, target = smallest())
-sort(Re(values(part)))
+part <- eig_partial(A, B = B, k = 2, target = smallest())
+values(part)
 part$method
 certificate(part)$passed
 
 ## ----validate-partial-spd, include=FALSE--------------------------------------
-truth_wide <- sort(diag(A_wide) / diag(B_wide))
 stopifnot(
   isTRUE(certificate(part)$passed),
-  isTRUE(all.equal(sort(Re(values(part))), head(truth_wide, 5), tolerance = 1e-7))
-)
-
-## ----partial-spd-spectrum, echo = FALSE, fig.cap = "The five smallest generalized eigenvalues (blue) against the full 150-pair spectrum of the pencil (A, B) (grey).", fig.alt = "Scatter plot of 150 generalized eigenvalues sorted descending in grey, with the five smallest highlighted in blue at the bottom-right."----
-plot_spectrum(
-  truth_wide,
-  values(part),
-  computed_ranks = tail(seq_along(truth_wide), length(values(part))),
-  ylab = "generalized eigenvalue"
+  isTRUE(all.equal(sort(Re(values(part))), c(2, 4), tolerance = 1e-7))
 )
 
 ## ----dense-general------------------------------------------------------------

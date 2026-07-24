@@ -12,7 +12,7 @@
 
 
 
-<title>PCA on sparse data without densifying</title>
+<title>Benchmark smoke tests</title>
 
 <script>// Pandoc 2.9 adds attributes on both header and div. We remove the former (to
 // be compatible with the behavior of Pandoc < 2.8).
@@ -1777,249 +1777,428 @@ text-decoration: none;
 
 
 
-<h1 class="title toc-ignore">PCA on sparse data without densifying</h1>
+<h1 class="title toc-ignore">Benchmark smoke tests</h1>
 
 
 <div id="TOC">
 <ul>
-<li><a href="#build-a-sparse-dataset-with-a-low-rank-signal" id="toc-build-a-sparse-dataset-with-a-low-rank-signal">Build a sparse
-dataset with a low-rank signal</a></li>
-<li><a href="#center-without-densifying" id="toc-center-without-densifying">Center without densifying</a></li>
-<li><a href="#read-the-certificate-on-a-composed-operator" id="toc-read-the-certificate-on-a-composed-operator">Read the
-certificate on a composed operator</a></li>
-<li><a href="#does-it-match-what-youd-get-by-densifying" id="toc-does-it-match-what-youd-get-by-densifying">Does it match what
-you’d get by densifying?</a></li>
-<li><a href="#scale-columns-too" id="toc-scale-columns-too">Scale
-columns too</a></li>
-<li><a href="#what-did-the-planner-actually-do" id="toc-what-did-the-planner-actually-do">What did the planner actually
-do?</a></li>
-<li><a href="#going-fully-matrix-free" id="toc-going-fully-matrix-free">Going fully matrix-free</a></li>
-<li><a href="#why-this-matters-at-scale" id="toc-why-this-matters-at-scale">Why this matters at scale</a></li>
-<li><a href="#where-to-go-next" id="toc-where-to-go-next">Where to go
-next</a></li>
+<li><a href="#what-is-included" id="toc-what-is-included">What is
+included?</a></li>
+<li><a href="#what-is-recorded" id="toc-what-is-recorded">What is
+recorded?</a></li>
+<li><a href="#results-from-this-render" id="toc-results-from-this-render">Results from this render</a></li>
+<li><a href="#limits-of-this-comparison" id="toc-limits-of-this-comparison">Limits of this comparison</a></li>
+<li><a href="#run-the-larger-benchmark-scripts" id="toc-run-the-larger-benchmark-scripts">Run the larger benchmark
+scripts</a></li>
 </ul>
 </div>
 
 <script>document.addEventListener("DOMContentLoaded",function(){document.body.classList.remove("palette-red","palette-lapis","palette-ochre","palette-teal","palette-green","palette-violet","preset-homage","preset-interaction","preset-study","preset-structural","preset-adobe","preset-midnight");document.body.classList.add("palette-lapis","preset-homage");});</script>
-<p>Principal component analysis starts with centering: subtract each
-column’s mean before finding directions of maximum variance. For a
-sparse matrix, that one subtraction is the problem.
-<code>A - 1 %*% t(col_means)</code> fills in every zero with a small
-nonzero number, so the matrix that started sparse becomes dense before
-you’ve computed a single eigenvector.</p>
-<p>eigencore solves the <em>centered</em> (and optionally scaled)
-problem as an operator, so the subtraction never happens as a stored
-matrix. This vignette builds one sparse dataset, centers and scales it,
-and computes a certified partial SVD without ever forming the dense
-copy.</p>
-<div class="sourceCode" id="cb1"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb1-1"><a href="#cb1-1" tabindex="-1"></a><span class="fu">library</span>(eigencore)</span>
-<span id="cb1-2"><a href="#cb1-2" tabindex="-1"></a><span class="fu">library</span>(Matrix)</span></code></pre></div>
-<div id="build-a-sparse-dataset-with-a-low-rank-signal" class="section level2">
-<h2>Build a sparse dataset with a low-rank signal</h2>
-<p>Simulate the kind of matrix behind collaborative filtering and topic
-models: sparse interaction counts between 2,000 users and 500 items,
-built from five latent factors so a handful of singular vectors should
-recover most of the structure.</p>
-<div class="sourceCode" id="cb2"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb2-1"><a href="#cb2-1" tabindex="-1"></a><span class="fu">set.seed</span>(<span class="dv">1</span>)</span>
-<span id="cb2-2"><a href="#cb2-2" tabindex="-1"></a>m <span class="ot">&lt;-</span> <span class="dv">2000</span><span class="dt">L</span>; n <span class="ot">&lt;-</span> <span class="dv">500</span><span class="dt">L</span>; k_true <span class="ot">&lt;-</span> <span class="dv">5</span><span class="dt">L</span></span>
-<span id="cb2-3"><a href="#cb2-3" tabindex="-1"></a>U <span class="ot">&lt;-</span> <span class="fu">qr.Q</span>(<span class="fu">qr</span>(<span class="fu">matrix</span>(<span class="fu">rnorm</span>(m <span class="sc">*</span> k_true), m, k_true)))</span>
-<span id="cb2-4"><a href="#cb2-4" tabindex="-1"></a>V <span class="ot">&lt;-</span> <span class="fu">qr.Q</span>(<span class="fu">qr</span>(<span class="fu">matrix</span>(<span class="fu">rnorm</span>(n <span class="sc">*</span> k_true), n, k_true)))</span>
-<span id="cb2-5"><a href="#cb2-5" tabindex="-1"></a>signal <span class="ot">&lt;-</span> U <span class="sc">%*%</span> <span class="fu">diag</span>(<span class="fu">seq</span>(<span class="dv">8</span>, <span class="dv">4</span>, <span class="at">length.out =</span> k_true)) <span class="sc">%*%</span> <span class="fu">t</span>(V)</span></code></pre></div>
-<p>Only 4% of user-item pairs are observed, and the observations are
-noisy:</p>
-<div class="sourceCode" id="cb3"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb3-1"><a href="#cb3-1" tabindex="-1"></a>mask  <span class="ot">&lt;-</span> <span class="fu">rsparsematrix</span>(m, n, <span class="at">density =</span> <span class="fl">0.04</span>)</span>
-<span id="cb3-2"><a href="#cb3-2" tabindex="-1"></a>noise <span class="ot">&lt;-</span> <span class="fu">rsparsematrix</span>(m, n, <span class="at">density =</span> <span class="fl">0.01</span>, <span class="at">rand.x =</span> <span class="cf">function</span>(k) <span class="fu">rnorm</span>(k, <span class="at">sd =</span> <span class="fl">0.05</span>))</span>
-<span id="cb3-3"><a href="#cb3-3" tabindex="-1"></a>A <span class="ot">&lt;-</span> <span class="fu">as</span>((signal <span class="sc">*</span> (mask <span class="sc">!=</span> <span class="dv">0</span>)) <span class="sc">+</span> noise, <span class="st">&quot;dgCMatrix&quot;</span>)</span>
-<span id="cb3-4"><a href="#cb3-4" tabindex="-1"></a><span class="fu">dim</span>(A)</span>
-<span id="cb3-5"><a href="#cb3-5" tabindex="-1"></a><span class="co">#&gt; [1] 2000  500</span></span></code></pre></div>
-<p>At 2,000 x 500 this is a small matrix, but the storage gap is already
-visible: a dense copy would need 7.6 MB, while the sparse representation
-needs 0.57 MB — about 13 times less.</p>
+<p>This vignette runs five small eigenvalue and SVD cases with
+eigencore, <code>RSpectra</code>, <code>irlba</code>, and base R. The
+matrices are intentionally small and each method is timed three times so
+the article remains practical to rebuild. Results describe one render on
+one machine; they are not evidence of package rankings or scaling
+behavior.</p>
+<div class="sourceCode" id="cb1"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb1-1"><a href="#cb1-1" tabindex="-1"></a><span class="fu">library</span>(eigencore)</span></code></pre></div>
+<div id="what-is-included" class="section level2">
+<h2>What is included?</h2>
+<p>Dense and sparse inputs exercise different code paths, and SVD has
+different comparison methods than Hermitian eigenproblems. The smoke
+suite covers these five cases:</p>
+<div class="sourceCode" id="cb2"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb2-1"><a href="#cb2-1" tabindex="-1"></a>benchmark_regimes <span class="ot">&lt;-</span> <span class="fu">data.frame</span>(</span>
+<span id="cb2-2"><a href="#cb2-2" tabindex="-1"></a>  <span class="at">regime =</span> <span class="fu">c</span>(</span>
+<span id="cb2-3"><a href="#cb2-3" tabindex="-1"></a>    <span class="st">&quot;dense Hermitian&quot;</span>,</span>
+<span id="cb2-4"><a href="#cb2-4" tabindex="-1"></a>    <span class="st">&quot;sparse path Laplacian&quot;</span>,</span>
+<span id="cb2-5"><a href="#cb2-5" tabindex="-1"></a>    <span class="st">&quot;dense low-rank SVD&quot;</span>,</span>
+<span id="cb2-6"><a href="#cb2-6" tabindex="-1"></a>    <span class="st">&quot;tall sparse SVD&quot;</span>,</span>
+<span id="cb2-7"><a href="#cb2-7" tabindex="-1"></a>    <span class="st">&quot;wide sparse SVD&quot;</span></span>
+<span id="cb2-8"><a href="#cb2-8" tabindex="-1"></a>  ),</span>
+<span id="cb2-9"><a href="#cb2-9" tabindex="-1"></a>  <span class="at">input =</span> <span class="fu">c</span>(<span class="st">&quot;120 x 120 dense&quot;</span>, <span class="st">&quot;300 x 300 dgCMatrix&quot;</span>, <span class="st">&quot;180 x 70 dense&quot;</span>,</span>
+<span id="cb2-10"><a href="#cb2-10" tabindex="-1"></a>            <span class="st">&quot;320 x 60 dgCMatrix&quot;</span>, <span class="st">&quot;60 x 320 dgCMatrix&quot;</span>),</span>
+<span id="cb2-11"><a href="#cb2-11" tabindex="-1"></a>  <span class="at">compared_methods =</span> <span class="fu">c</span>(<span class="st">&quot;eigencore, RSpectra, base&quot;</span>,</span>
+<span id="cb2-12"><a href="#cb2-12" tabindex="-1"></a>                       <span class="st">&quot;eigencore, RSpectra, base&quot;</span>,</span>
+<span id="cb2-13"><a href="#cb2-13" tabindex="-1"></a>                       <span class="st">&quot;eigencore, RSpectra, irlba, base&quot;</span>,</span>
+<span id="cb2-14"><a href="#cb2-14" tabindex="-1"></a>                       <span class="st">&quot;eigencore, RSpectra, irlba, base&quot;</span>,</span>
+<span id="cb2-15"><a href="#cb2-15" tabindex="-1"></a>                       <span class="st">&quot;eigencore, RSpectra, irlba, base&quot;</span>)</span>
+<span id="cb2-16"><a href="#cb2-16" tabindex="-1"></a>)</span>
+<span id="cb2-17"><a href="#cb2-17" tabindex="-1"></a>knitr<span class="sc">::</span><span class="fu">kable</span>(benchmark_regimes)</span></code></pre></div>
+<table>
+<colgroup>
+<col width="29%" />
+<col width="26%" />
+<col width="44%" />
+</colgroup>
+<thead>
+<tr class="header">
+<th align="left">regime</th>
+<th align="left">input</th>
+<th align="left">compared_methods</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td align="left">dense Hermitian</td>
+<td align="left">120 x 120 dense</td>
+<td align="left">eigencore, RSpectra, base</td>
+</tr>
+<tr class="even">
+<td align="left">sparse path Laplacian</td>
+<td align="left">300 x 300 dgCMatrix</td>
+<td align="left">eigencore, RSpectra, base</td>
+</tr>
+<tr class="odd">
+<td align="left">dense low-rank SVD</td>
+<td align="left">180 x 70 dense</td>
+<td align="left">eigencore, RSpectra, irlba, base</td>
+</tr>
+<tr class="even">
+<td align="left">tall sparse SVD</td>
+<td align="left">320 x 60 dgCMatrix</td>
+<td align="left">eigencore, RSpectra, irlba, base</td>
+</tr>
+<tr class="odd">
+<td align="left">wide sparse SVD</td>
+<td align="left">60 x 320 dgCMatrix</td>
+<td align="left">eigencore, RSpectra, irlba, base</td>
+</tr>
+</tbody>
+</table>
+<p>Base R supplies the dense reference values. For sparse matrices it
+converts the input with <code>as.matrix()</code>, so its timing and
+memory results apply only to these small cases. <code>irlba</code>
+appears only in the SVD cases.</p>
 </div>
-<div id="center-without-densifying" class="section level2">
-<h2>Center without densifying</h2>
-<p><code>center()</code> wraps <code>A</code> in an operator that
-subtracts column means on the fly, computing the means directly from the
-sparse matrix rather than requiring you to supply them.</p>
-<div class="sourceCode" id="cb4"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb4-1"><a href="#cb4-1" tabindex="-1"></a>Ac <span class="ot">&lt;-</span> <span class="fu">center</span>(A, <span class="at">columns =</span> <span class="cn">TRUE</span>)</span>
-<span id="cb4-2"><a href="#cb4-2" tabindex="-1"></a>Ac</span>
-<span id="cb4-3"><a href="#cb4-3" tabindex="-1"></a><span class="co">#&gt; &lt;eigencore operator&gt;</span></span>
-<span id="cb4-4"><a href="#cb4-4" tabindex="-1"></a><span class="co">#&gt;   name: center(sparse_csc_matrix) </span></span>
-<span id="cb4-5"><a href="#cb4-5" tabindex="-1"></a><span class="co">#&gt;   dim: 2000 x 500 </span></span>
-<span id="cb4-6"><a href="#cb4-6" tabindex="-1"></a><span class="co">#&gt;   dtype: double </span></span>
-<span id="cb4-7"><a href="#cb4-7" tabindex="-1"></a><span class="co">#&gt;   structure: general</span></span></code></pre></div>
-<p>Pass the centered operator straight to <code>svd_partial()</code>,
-exactly as you would the original matrix.</p>
-<div class="sourceCode" id="cb5"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb5-1"><a href="#cb5-1" tabindex="-1"></a>fit <span class="ot">&lt;-</span> <span class="fu">svd_partial</span>(Ac, <span class="at">rank =</span> <span class="dv">5</span>, <span class="at">target =</span> <span class="fu">largest</span>())</span>
-<span id="cb5-2"><a href="#cb5-2" tabindex="-1"></a>fit</span>
-<span id="cb5-3"><a href="#cb5-3" tabindex="-1"></a><span class="co">#&gt; Partial SVD</span></span>
-<span id="cb5-4"><a href="#cb5-4" tabindex="-1"></a><span class="co">#&gt;   requested rank: 5 </span></span>
-<span id="cb5-5"><a href="#cb5-5" tabindex="-1"></a><span class="co">#&gt;   converged rank: 5 </span></span>
-<span id="cb5-6"><a href="#cb5-6" tabindex="-1"></a><span class="co">#&gt;   method: native matrix-free Golub-Kahan callback cycle + native Ritz extraction (callback boundary) </span></span>
-<span id="cb5-7"><a href="#cb5-7" tabindex="-1"></a><span class="co">#&gt;   target: largest </span></span>
-<span id="cb5-8"><a href="#cb5-8" tabindex="-1"></a><span class="co">#&gt;   max residual: 5.968384e-11 </span></span>
-<span id="cb5-9"><a href="#cb5-9" tabindex="-1"></a><span class="co">#&gt;   max backward error: 1.040313e-11 </span></span>
-<span id="cb5-10"><a href="#cb5-10" tabindex="-1"></a><span class="co">#&gt;   max orthogonality loss: 2.331468e-15 </span></span>
-<span id="cb5-11"><a href="#cb5-11" tabindex="-1"></a><span class="co">#&gt;   norm bound: frobenius_hutchinson_estimate </span></span>
-<span id="cb5-12"><a href="#cb5-12" tabindex="-1"></a><span class="co">#&gt;   scale estimated: TRUE </span></span>
-<span id="cb5-13"><a href="#cb5-13" tabindex="-1"></a><span class="co">#&gt;   certificate: failed</span></span></code></pre></div>
-<div class="figure" style="text-align: center">
-<img role="img" aria-label="Scatter plot of all 500 singular values sorted descending in grey, with the top five highlighted in blue." src="data:image/png;base64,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vv3hD3+wOnXq2G233RZzvGIpNnLhOO2006xGjRpOtEq8jhkzxnTfVq1axbTc3nPPPXbuueeG+q03+pEyaNAg1+bpp5/uBHHWChqn+ti8eXNXRxyWLFkSqiJ+TzzxhOm1cePGzi1F7w8ePOjq6AeR9uWuUrVqVTev//73v0PX68348eOtW7du7sdO165dTfMVqYTjp7rR5kh9/vTTT+3dd991HNeuXeuaj3bf/NwnmCeNb+DAgVa9enXr2LGjvfnmm9mG88orr7j5k4vFBRdc4J5sBBWijSOoc84555jmssiLEk9QIAABCEAAAplI4JNPPvF8V4Rsm/8H39u2bVtcOHxh6N17772eL0Y938/S8xeteX//+989Xxxlu/7555/3fKHnju3du1cJn7xJkya5/Z/+9Kee75earX6w47tIeKVLl/Yee+wxb/78+d4//vEPt+8LRVfFF59emTJlvAsvvND74YcfvIcfftjzrc2eL1LceV/Me77Q9c466yzPt6p5vhj2fPHnXXrppcEtvF/84hdeixYtvL/85S+eb0X1TjnlFM8Xlp7v5uH5wsn1VWPSWHX/SpUqeb7Ac33yxV3M8fqi0bXhCyTP97H1PvjgA69t27ZekyZNPP9HgPfee++5e/s+nt7s2bND/cr6xhflXtmyZb3JkyeHDvsLuNzYhgwZ4vmWec8Xtl65cuU83ScoviDzfL9X76WXXvJ80eidccYZni/UPd9Fw1URP41HDPRZ+POf/+z5/sGe70Lgzj/++OOe70rg5mrOnDneNddc45UvX97zrZTu/Guvvebmwxdwnu+b6vk/Jtz5t99+O+hCttdw/GLN0cyZM70+ffp4Z599tvuM+SLei3Xf/NwnmKf69et7Dz30kGN68cUXO+4bNmxw49C49FkfMWKE5/8w9O68806vWrVq3ubNm71Y4whATJ061TH2f1wGh4rkVb9oKRCAAAQgAIGMJFBQwStoY8eO9apUqRLil0jBK4HnL3BzQie4gfrsW9LcrgSb70bh+f7HwWnPt6B5/uNvt/+73/3OnfdX9ofOv//++06ALl261PN9Qt17CcagLFiwwLv22ms9XeNbE915iXkVCSmJdYmdoMQabyCkfEt4cIl33333uXa++uqr0DGJ4EceeSS0n/WNxL7uK9EdFIkt36Ia7LrX6667LiR4fVcVd43EYVB8y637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y5fP1da8efNs2bJluY5zAAIQgAAEIAABCBSEAIK3IPS4Nl8EGjZs6NITlytXLtf1Erzff/+9yceXAgEIQAACEIAABBJBAMGbCIq0kWcCitsrF4dGjRrlunbr1q0uioOiOcjHlwIBCEAAAhCAAAQKQgDBWxB6XFsgAhK97dq1c24OWuCWsyhe76effmorV67MeYp9CEAAAhCAAAQgEDcBBG/cqKhYWAQqV67sElYoRXHOovTEixcvdhZfwpflpMM+BCAAAQhAAALxECgUwbtw4UJ79tlnbcSIEXbgwAGbOnUqYafimY0MrlOtWjXr27evtWzZ0sJZe+XT+80339iKFStwc8jgzwlDhwAEIAABCOSHQMIF71133WWdOnWy6667zh577DG3+Oiee+4xZd5SvFUKBCIRkNBt3ry5E7516tQJW23JkiXOzYEQZmHxcBACEIAABCAAgTAEEip4X3/9dXv00UftD3/4g4urGtzvkUcecSlk77333uAQrxCISECuDV26dLE+ffqYMrblLHJzUAizb7/9licHOeGwDwEIQAACEIBALgIJFbyvvvqqs+zeeuutVr9+/dDNunXrZk899ZR9+OGHTviGTvAGAlEIKGyZngwobm+4sn37dpeaWIvbyNQWjhDHIAABCEAAAhAQgYQKXgkPxVgNVxR+ateuXbZq1apwpzkGgYgEgri9tWrVylXnyJEjpvBlytQ2c+ZMhG8uQhyAAAQgAAEIQCChgrdDhw42duzYsFT/9re/mSx2zZo1C3uegxCIRqBSpUqmJwW9evWyMmXKhK26efNmJ3ynT5/uFkuGrcRBCEAAAhCAAAQyjkDuOFAFQHDjjTfaCSec4BIKnHnmma6lSZMm2RtvvGFvv/223XDDDabYqxQI5JeAhK98e+fMmWObNm0K28zOnTudq4PqNmnSJOJTh7AXcxACEIAABCAAgbQjUMJfAOQlclQTJkywX//617Z69epQsyVLlrSrr77aHn/8cStfvnzoeKa9UQQLlQcffDDThl4o45WLzPLly23Lli0W7WOs6A8Kd9a0adOwIc8KpXM0CgEIQAACEIBA0hBIqIVXozrnnHNs4MCBNnv2bFu2bJlVr17dOnbsGDaFbNJQoCMpSUARHBTNQemHly5d6n5khUtFLDGscGZyeejatWtEl4iUhECnIQABCEAAAhCISSDhFt6Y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AiRQDgSo8JaDFDkHEiABEiABEiABEiCBRAJUeBPRsIAESIAESIAESIAESKAcCFDhLQcpcg4kQAIkQAIkQAIkQAKJBKjwJqJhAQmQAAmQAAmQAAmQQDkQoMJbDlLkHEiABEiABEiABEiABBIJUOFNRMMCEiABEkgmsGrVKlm+fHlyBZbUegJr166VH3/8sdZzIAASKAYCVHiLQQocAwmQQI0TeP/992XLLbeUd955p0p9n3jiifLhhx/asQMGDJDWrVtXqZ1CHrRo0SJ5/fXXsw7h77//lscffzxrnVIo3GmnneT666+3oc6cOdNk7+WXr/HHWWG/Xbt2As5MJEAChSVAhbew/Nk7CZBAgQisW7dOVq5cKfiubHriiSdMYerQoYMd+vvvvwssvqWW9t9/f3nzzTezDrt///4yevTorHVKoRCyhsUVCYoo9v/555+8Dj3OqlGjRnLllVfKtddem9d+2BgJkEDlCVDhrTwzHkECJFCLCfz1118ydOhQueqqq0qeAhT1ilKaOhW1UVvKM7Hq27evvPjii8HTgNrCgvMkgWIjQIW32CTC8ZAACRiBzz77TM4880z5/PPP5eSTT5ZevXrJp59+amVTp061srZt20rHjh3l6quvjlhYH3roIbNKoj4UjkMPPdTqf/LJJ1npTpw4scJ6d955p1kKjzzyyKxtVTTGSZMmydixY+WZZ56Ro48+WgYOHGjWZihNt99+u3Tq1EngNoG5wKUASnY4zZs3T84991wBgx49esiTTz4ZLpZ///1XbrvtNjn++OPlkEMOkbPPPlveeOMNqwOlHWxh6ZwyZYqcf/75kWP9zrhx48wCvHDhQqs/f/58K1qyZInAjeOII46Q4447ToYPHy6//fabPyzjd7bx4IAvv/zS+kDbmCv4Ysxz5swxSyxYtW/fXvr16yfvvfdepA9YbkeNGiVdu3aVNm3aSPfu3eX+++8X51ykXradX375xfpFH8cee6yMGDEisAj748DvtNNOsz5OOeUU44t5ISWxql+/vp2/sPQykQAJFI4AFd7CsWfPJEACWQj89NNP8sgjj0jPnj1t4c8HH3wgm266qVx33XXSu3dvqVevnpx++unmWnDrrbdKly5dgtagJN1zzz2muGBhGRQY+G1C8f3555+DeuENKJkXXXSRKZD77LNPuCiyPXnyZIGys8EGyZfPNGOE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" alt="Scatter plot of all 500 singular values sorted descending in grey, with the top five highlighted in blue." width="92%" />
-<p class="caption">
-The five largest singular values of the centered matrix (blue) against
-the full singular spectrum (grey).
-</p>
-</div>
-<p>The five requested singular values occupy the leading edge of the
-spectrum, although the fifth-to-sixth gap is modest after masking and
-noise. This example checks the non-densifying computation rather than
-claiming reliable recovery of the five simulated factors.</p>
-</div>
-<div id="read-the-certificate-on-a-composed-operator" class="section level2">
-<h2>Read the certificate on a composed operator</h2>
-<p><code>fit$certificate$passed</code> is <code>FALSE</code> here, but
-look at why before treating that as a problem:</p>
-<div class="sourceCode" id="cb6"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb6-1"><a href="#cb6-1" tabindex="-1"></a>fit<span class="sc">$</span>certificate<span class="sc">$</span>max_backward_error</span>
-<span id="cb6-2"><a href="#cb6-2" tabindex="-1"></a><span class="co">#&gt; [1] 1.040313e-11</span></span>
-<span id="cb6-3"><a href="#cb6-3" tabindex="-1"></a>fit<span class="sc">$</span>certificate<span class="sc">$</span>norm_bound_type</span>
-<span id="cb6-4"><a href="#cb6-4" tabindex="-1"></a><span class="co">#&gt; [1] &quot;frobenius_hutchinson_estimate&quot;</span></span>
-<span id="cb6-5"><a href="#cb6-5" tabindex="-1"></a>fit<span class="sc">$</span>certificate<span class="sc">$</span>scale_is_estimate</span>
-<span id="cb6-6"><a href="#cb6-6" tabindex="-1"></a><span class="co">#&gt; [1] TRUE</span></span></code></pre></div>
-<p>The backward error is tiny — far below the <code>1e-8</code>
-tolerance. What’s withheld is the <em>scale</em>: the current centered
-sparse operator does not propagate an exact Frobenius norm, so eigencore
-reports a stochastic (Hutchinson) estimate and refuses to mark the
-certificate <code>passed</code> while that estimate is the only
-evidence. This is the certificate bookkeeping
-<code>vignette(&quot;certificates&quot;)</code> covers in detail. It is a current
-metadata limitation, not a mathematical requirement of centering;
-supplying exact norm metadata gives a deterministic certificate
-scale.</p>
-</div>
-<div id="does-it-match-what-youd-get-by-densifying" class="section level2">
-<h2>Does it match what you’d get by densifying?</h2>
-<p>The whole point of <code>center()</code> is that it should be
-numerically indistinguishable from centering the dense matrix directly.
-Check it:</p>
-<div class="sourceCode" id="cb7"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb7-1"><a href="#cb7-1" tabindex="-1"></a><span class="fu">max</span>(<span class="fu">abs</span>(<span class="fu">sort</span>(fit<span class="sc">$</span>d, <span class="at">decreasing =</span> <span class="cn">TRUE</span>) <span class="sc">-</span> <span class="fu">sort</span>(all_sv[<span class="dv">1</span><span class="sc">:</span><span class="dv">5</span>], <span class="at">decreasing =</span> <span class="cn">TRUE</span>)))</span>
-<span id="cb7-2"><a href="#cb7-2" tabindex="-1"></a><span class="co">#&gt; [1] 1.276756e-15</span></span></code></pre></div>
-<p>The two agree to machine precision. <code>dense_centered</code> above
-was built only to draw the comparison plot and run this check — the
-eigencore computation itself never materialized it.</p>
-</div>
-<div id="scale-columns-too" class="section level2">
-<h2>Scale columns too</h2>
-<p>A common next step in PCA preprocessing is scaling each column to
-unit sample variance, turning a covariance-matrix PCA into a
-correlation-matrix one. Compute the sample variances from the sparse
-matrix and pass the inverse standard deviations to
-<code>scale_cols()</code>, composed with the centering operator you
-already have:</p>
-<div class="sourceCode" id="cb8"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb8-1"><a href="#cb8-1" tabindex="-1"></a>col_var <span class="ot">&lt;-</span> (Matrix<span class="sc">::</span><span class="fu">colSums</span>(A<span class="sc">^</span><span class="dv">2</span>) <span class="sc">-</span> m <span class="sc">*</span> Matrix<span class="sc">::</span><span class="fu">colMeans</span>(A)<span class="sc">^</span><span class="dv">2</span>) <span class="sc">/</span> (m <span class="sc">-</span> <span class="dv">1</span>)</span>
-<span id="cb8-2"><a href="#cb8-2" tabindex="-1"></a>w <span class="ot">&lt;-</span> <span class="dv">1</span> <span class="sc">/</span> <span class="fu">sqrt</span>(col_var)</span>
-<span id="cb8-3"><a href="#cb8-3" tabindex="-1"></a>Acs <span class="ot">&lt;-</span> <span class="fu">scale_cols</span>(Ac, w)</span>
-<span id="cb8-4"><a href="#cb8-4" tabindex="-1"></a>fit_scaled <span class="ot">&lt;-</span> <span class="fu">svd_partial</span>(Acs, <span class="at">rank =</span> <span class="dv">5</span>, <span class="at">target =</span> <span class="fu">largest</span>())</span>
-<span id="cb8-5"><a href="#cb8-5" tabindex="-1"></a>fit_scaled<span class="sc">$</span>d</span>
-<span id="cb8-6"><a href="#cb8-6" tabindex="-1"></a><span class="co">#&gt; [1] 76.87178 72.70075 70.03808 68.13807 66.94059</span></span></code></pre></div>
-<p><code>center()</code> and <code>scale_cols()</code> compose freely
-because both return the same <code>eigencore_operator</code> type that
-every solver accepts — there’s no separate “scaled matrix” object to
-keep track of.</p>
-</div>
-<div id="what-did-the-planner-actually-do" class="section level2">
-<h2>What did the planner actually do?</h2>
-<p>Every solve is preceded by a plan, and you can inspect it directly
-instead of trusting a black box:</p>
-<div class="sourceCode" id="cb9"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb9-1"><a href="#cb9-1" tabindex="-1"></a>plan <span class="ot">&lt;-</span> <span class="fu">plan_solver</span>(<span class="fu">svd_problem</span>(Acs), <span class="at">rank =</span> <span class="dv">5</span>, <span class="at">target =</span> <span class="fu">largest</span>())</span>
-<span id="cb9-2"><a href="#cb9-2" tabindex="-1"></a>plan<span class="sc">$</span>method</span>
-<span id="cb9-3"><a href="#cb9-3" tabindex="-1"></a><span class="co">#&gt; [1] &quot;native matrix-free Golub-Kahan callback cycle + native Ritz extraction (callback boundary)&quot;</span></span>
-<span id="cb9-4"><a href="#cb9-4" tabindex="-1"></a>plan<span class="sc">$</span>reasons</span>
-<span id="cb9-5"><a href="#cb9-5" tabindex="-1"></a><span class="co">#&gt; [1] &quot;target: largest&quot;                                                                                                                                  </span></span>
-<span id="cb9-6"><a href="#cb9-6" tabindex="-1"></a><span class="co">#&gt; [2] &quot;rectangular SVD problem&quot;                                                                                                                          </span></span>
-<span id="cb9-7"><a href="#cb9-7" tabindex="-1"></a><span class="co">#&gt; [3] &quot;adjoint is available&quot;                                                                                                                             </span></span>
-<span id="cb9-8"><a href="#cb9-8" tabindex="-1"></a><span class="co">#&gt; [4] &quot;matrix-free operator uses a native Golub-Kahan callback cycle with native Ritz extraction; sparse/matrix-free performance promotion remains gated&quot;</span></span>
-<span id="cb9-9"><a href="#cb9-9" tabindex="-1"></a><span class="co">#&gt; [5] &quot;operator uses R-level apply path in current prototype&quot;</span></span></code></pre></div>
-<p>Centering and scaling remain non-densifying, but they are not
-currently one fully fused native operator. The centered sparse apply is
-native; the scaling layer composes through an R-level operator apply.
-The solver therefore drives the result through a matrix-free Golub-Kahan
-callback cycle rather than a fully block-native kernel — the
-<code>reasons</code> make that boundary explicit.
-<code>plan_solver()</code> takes the same problem/rank/target arguments
-as the solve, so you can inspect the intended primary route before
-paying for the computation; the result diagnostics record any fallback
-that actually occurs.</p>
-</div>
-<div id="going-fully-matrix-free" class="section level2">
-<h2>Going fully matrix-free</h2>
-<p>Sometimes there’s no matrix at all — just a function that knows how
-to apply <code>A</code> and its adjoint. <code>linear_operator()</code>
-wraps arbitrary callbacks the same way <code>center()</code> wraps a
-sparse matrix.</p>
-<div class="sourceCode" id="cb10"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb10-1"><a href="#cb10-1" tabindex="-1"></a>op <span class="ot">&lt;-</span> <span class="fu">linear_operator</span>(</span>
-<span id="cb10-2"><a href="#cb10-2" tabindex="-1"></a>  <span class="at">dim =</span> <span class="fu">dim</span>(A),</span>
-<span id="cb10-3"><a href="#cb10-3" tabindex="-1"></a>  <span class="at">apply =</span> <span class="cf">function</span>(X, <span class="at">alpha =</span> <span class="dv">1</span>, <span class="at">beta =</span> <span class="dv">0</span>, <span class="at">Y =</span> <span class="cn">NULL</span>) {</span>
-<span id="cb10-4"><a href="#cb10-4" tabindex="-1"></a>    <span class="co"># Sparse %*% dense returns an S4 dgeMatrix; as.matrix() keeps the</span></span>
-<span id="cb10-5"><a href="#cb10-5" tabindex="-1"></a>    <span class="co"># callback&#39;s return type consistent with what the native solver expects.</span></span>
-<span id="cb10-6"><a href="#cb10-6" tabindex="-1"></a>    Z <span class="ot">&lt;-</span> alpha <span class="sc">*</span> <span class="fu">as.matrix</span>(A <span class="sc">%*%</span> X)</span>
-<span id="cb10-7"><a href="#cb10-7" tabindex="-1"></a>    <span class="cf">if</span> (<span class="fu">is.null</span>(Y) <span class="sc">||</span> beta <span class="sc">==</span> <span class="dv">0</span>) Z <span class="cf">else</span> Z <span class="sc">+</span> beta <span class="sc">*</span> Y</span>
-<span id="cb10-8"><a href="#cb10-8" tabindex="-1"></a>  },</span>
-<span id="cb10-9"><a href="#cb10-9" tabindex="-1"></a>  <span class="at">apply_adjoint =</span> <span class="cf">function</span>(X, <span class="at">alpha =</span> <span class="dv">1</span>, <span class="at">beta =</span> <span class="dv">0</span>, <span class="at">Y =</span> <span class="cn">NULL</span>) {</span>
-<span id="cb10-10"><a href="#cb10-10" tabindex="-1"></a>    Z <span class="ot">&lt;-</span> alpha <span class="sc">*</span> <span class="fu">as.matrix</span>(<span class="fu">crossprod</span>(A, X))</span>
-<span id="cb10-11"><a href="#cb10-11" tabindex="-1"></a>    <span class="cf">if</span> (<span class="fu">is.null</span>(Y) <span class="sc">||</span> beta <span class="sc">==</span> <span class="dv">0</span>) Z <span class="cf">else</span> Z <span class="sc">+</span> beta <span class="sc">*</span> Y</span>
-<span id="cb10-12"><a href="#cb10-12" tabindex="-1"></a>  },</span>
-<span id="cb10-13"><a href="#cb10-13" tabindex="-1"></a>  <span class="at">name =</span> <span class="st">&quot;matrix-free A&quot;</span></span>
-<span id="cb10-14"><a href="#cb10-14" tabindex="-1"></a>)</span>
-<span id="cb10-15"><a href="#cb10-15" tabindex="-1"></a>fit_mf <span class="ot">&lt;-</span> <span class="fu">svd_partial</span>(op, <span class="at">rank =</span> <span class="dv">5</span>, <span class="at">target =</span> <span class="fu">largest</span>())</span>
-<span id="cb10-16"><a href="#cb10-16" tabindex="-1"></a>fit_mf<span class="sc">$</span>certificate<span class="sc">$</span>norm_bound_type</span>
-<span id="cb10-17"><a href="#cb10-17" tabindex="-1"></a><span class="co">#&gt; [1] &quot;frobenius_hutchinson_estimate&quot;</span></span></code></pre></div>
-<p>Without any norm metadata, this is another stochastic-estimate
-certificate. Supply the exact Frobenius norm — cheap to compute once for
-a sparse matrix — and the certificate stops withholding
-<code>passed</code>:</p>
-<div class="sourceCode" id="cb11"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb11-1"><a href="#cb11-1" tabindex="-1"></a>op_hinted <span class="ot">&lt;-</span> <span class="fu">linear_operator</span>(</span>
-<span id="cb11-2"><a href="#cb11-2" tabindex="-1"></a>  <span class="at">dim =</span> <span class="fu">dim</span>(A),</span>
-<span id="cb11-3"><a href="#cb11-3" tabindex="-1"></a>  <span class="at">apply =</span> op<span class="sc">$</span>apply,</span>
-<span id="cb11-4"><a href="#cb11-4" tabindex="-1"></a>  <span class="at">apply_adjoint =</span> op<span class="sc">$</span>apply_adjoint,</span>
-<span id="cb11-5"><a href="#cb11-5" tabindex="-1"></a>  <span class="at">name =</span> <span class="st">&quot;matrix-free A (exact norm)&quot;</span>,</span>
-<span id="cb11-6"><a href="#cb11-6" tabindex="-1"></a>  <span class="at">metadata =</span> <span class="fu">list</span>(<span class="at">frobenius_norm =</span> <span class="fu">norm</span>(A, <span class="at">type =</span> <span class="st">&quot;F&quot;</span>))</span>
-<span id="cb11-7"><a href="#cb11-7" tabindex="-1"></a>)</span>
-<span id="cb11-8"><a href="#cb11-8" tabindex="-1"></a>fit_hinted <span class="ot">&lt;-</span> <span class="fu">svd_partial</span>(op_hinted, <span class="at">rank =</span> <span class="dv">5</span>, <span class="at">target =</span> <span class="fu">largest</span>())</span>
-<span id="cb11-9"><a href="#cb11-9" tabindex="-1"></a>fit_hinted<span class="sc">$</span>certificate<span class="sc">$</span>norm_bound_type</span>
-<span id="cb11-10"><a href="#cb11-10" tabindex="-1"></a><span class="co">#&gt; [1] &quot;frobenius_metadata&quot;</span></span>
-<span id="cb11-11"><a href="#cb11-11" tabindex="-1"></a>fit_hinted<span class="sc">$</span>certificate<span class="sc">$</span>passed</span>
-<span id="cb11-12"><a href="#cb11-12" tabindex="-1"></a><span class="co">#&gt; [1] TRUE</span></span></code></pre></div>
-<p>Whether you reach for <code>center()</code>/<code>scale_cols()</code>
-or hand-write a <code>linear_operator()</code>, the certificate always
-tells you which kind of evidence backed the result.</p>
-</div>
-<div id="why-this-matters-at-scale" class="section level2">
-<h2>Why this matters at scale</h2>
-<p>The 2,000 x 500 example above keeps this vignette fast to build, but
-the memory argument only gets sharper as the matrix grows. A production
-recommender with 5 million users and 200,000 items would need roughly 8
-TB to store as a dense double matrix. At densities from 0.01% to 0.05%,
-the sparse value and row-index arrays alone require roughly 1.2 to 6 GB,
-before format overhead. Densifying to center it would defeat the point
-of using a sparse format.</p>
-</div>
-<div id="where-to-go-next" class="section level2">
-<h2>Where to go next</h2>
+<div id="what-is-recorded" class="section level2">
+<h2>What is recorded?</h2>
+<p>Each row records four things:</p>
 <ul>
-<li><code>vignette(&quot;certificates&quot;)</code> — the deep dive on
-<code>passed</code>, <code>scale_is_estimate</code>, and what to do
-about a withheld certificate.</li>
-<li><code>vignette(&quot;eigencore&quot;)</code> — the general get-started
-workflow: operators, problems, plans, and solves for both eigenproblems
-and SVD.</li>
-<li><code>vignette(&quot;generalized-eigenproblems&quot;)</code> — problems of the
-form <code>A v = lambda B v</code>, including whitened and
-metric-weighted variants.</li>
-<li><code>?linear_operator</code> and <code>?compose</code> document the
-full operator algebra, including <code>crossprod_operator()</code> for
-building <code>A^* A</code> when an eigenproblem is a more natural fit
-than an SVD.</li>
+<li>median elapsed time from <code>bench::mark()</code>;</li>
+<li>allocated memory reported by <code>bench</code>;</li>
+<li>relative error against a dense base truth for the requested
+values;</li>
+<li>an explicit residual/backward-error check on the returned
+vectors.</li>
 </ul>
+<p>For eigencore, the planner label identifies the implementation used
+in each case.</p>
+</div>
+<div id="results-from-this-render" class="section level2">
+<h2>Results from this render</h2>
+<div id="elapsed-time" class="section level3">
+<h3>Elapsed time</h3>
+<p>The entries are median solver-call milliseconds; lower values are
+better. An eigencore solver call includes its native certificate. The
+external calls do not, and the shared residual check used elsewhere in
+this vignette runs after the timer. These smoke timings therefore
+describe call overhead, not a common time-to-certified-answer. The
+installed benchmark scripts report both raw solver time and a common
+eigencore-certified total. The <code>lowest_median</code> column is
+selected from unrounded measurements and reports the smallest value in
+each row.</p>
+<table style="width:100%;">
+<caption>Median solver-call time in milliseconds from 3 iterations per
+method.</caption>
+<colgroup>
+<col width="31%" />
+<col width="20%" />
+<col width="14%" />
+<col width="12%" />
+<col width="11%" />
+<col width="10%" />
+</colgroup>
+<thead>
+<tr class="header">
+<th align="left">case</th>
+<th align="left">lowest median</th>
+<th align="right">eigencore</th>
+<th align="right">RSpectra</th>
+<th align="right">irlba</th>
+<th align="right">base R</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td align="left">dense Hermitian</td>
+<td align="left">RSpectra</td>
+<td align="right">0.7386</td>
+<td align="right">0.2483</td>
+<td align="right">not run</td>
+<td align="right">1.0250</td>
+</tr>
+<tr class="even">
+<td align="left">sparse path Laplacian</td>
+<td align="left">eigencore</td>
+<td align="right">1.2420</td>
+<td align="right">2.5740</td>
+<td align="right">not run</td>
+<td align="right">7.9020</td>
+</tr>
+<tr class="odd">
+<td align="left">dense low-rank SVD</td>
+<td align="left">RSpectra</td>
+<td align="right">0.5898</td>
+<td align="right">0.1064</td>
+<td align="right">0.1511</td>
+<td align="right">0.8464</td>
+</tr>
+<tr class="even">
+<td align="left">tall sparse SVD</td>
+<td align="left">RSpectra</td>
+<td align="right">0.2171</td>
+<td align="right">0.1078</td>
+<td align="right">0.3572</td>
+<td align="right">0.8077</td>
+</tr>
+<tr class="odd">
+<td align="left">wide sparse SVD</td>
+<td align="left">RSpectra</td>
+<td align="right">0.3051</td>
+<td align="right">0.1626</td>
+<td align="right">0.4234</td>
+<td align="right">0.9641</td>
+</tr>
+</tbody>
+</table>
+<p>In this render, eigencore recorded the lowest median in <strong>1 of
+5</strong> cases. The result is mixed, and the sub-millisecond rows are
+especially sensitive to setup overhead and run-to-run noise.</p>
+</div>
+<div id="why-can-larger-cases-look-different" class="section level3">
+<h3>Why can larger cases look different?</h3>
+<p>The smoke cases above are small enough that fixed work matters:
+dispatch, result construction, certification, and the dense eigensolve
+for a bounded Gram matrix can be a substantial fraction of total time.
+They are useful for checking behavior, but they are poor evidence about
+scaling.</p>
+<p>For a highly rectangular sparse SVD, eigencore can form the smaller
+Gram problem and certify the resulting triplets in the original
+coordinates. If the smaller dimension stays bounded while the long
+dimension grows, the Gram eigensolve retains the same dimension while
+iterative methods perform more expensive matrix-vector products. A
+crossover is therefore plausible. The installed large endpoint cases
+show that eigencore can win in this regime, but those endpoints do not
+locate a crossover because their dimensions, density, rank, and random
+fixture all change together. The controlled mode of
+<code>bench-svd-gram-cutoff.R</code> fixes the small side, rank,
+density, and a nested sparse fixture while varying only the long side,
+and reports raw solver and common certified-total ratios separately.</p>
+<p>In the 2026-07-15 installed five-iteration sweep with small side 90,
+the certified-total ratio crossed above one by long side 5,000 in both
+orientations. The raw-call ratio crossed there for the wide case and by
+25,000 for the tall case. These are machine-specific release
+measurements, not a universal crossover constant.</p>
+<p>This does not mean that increasing either matrix dimension helps. The
+current planner limits the smaller dimension to 512 for tall matrices
+and 1024 for wide matrices, and also checks aspect ratio, requested-rank
+fraction, and a memory budget. The repository’s cutoff evidence is mixed
+outside the core regime: increasing the smaller side can remove the
+advantage, particularly for tall matrices. The current full endpoint
+cases are <code>100000 x 500</code> and its transpose; see the <a href="https://github.com/bbuchsbaum/eigencore/blob/main/docs/v1-benchmark-manifest.md">benchmark
+manifest</a> for the installed evidence and exact commands.</p>
+<p>The larger benchmark scripts pass the requested tolerance to RSpectra
+and irlba, then recompute eigencore certificates for all external
+results. They retain both raw solver time and common time through
+certification. A row that still fails the requested certificate is
+excluded from time-to-certified-answer claims rather than being treated
+as a slow certified result.</p>
+</div>
+<div id="allocated-memory" class="section level3">
+<h3>Allocated memory</h3>
+<p>These values are megabytes allocated during the timed expression.
+They do not measure peak resident memory.</p>
+<table>
+<caption>Allocated memory in megabytes.</caption>
+<thead>
+<tr class="header">
+<th align="left">case</th>
+<th align="right">eigencore</th>
+<th align="right">RSpectra</th>
+<th align="right">irlba</th>
+<th align="right">base R</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td align="left">dense Hermitian</td>
+<td align="right">1.07800</td>
+<td align="right">0.06660</td>
+<td align="right">not run</td>
+<td align="right">0.4240</td>
+</tr>
+<tr class="even">
+<td align="left">sparse path Laplacian</td>
+<td align="right">1.87200</td>
+<td align="right">0.01991</td>
+<td align="right">not run</td>
+<td align="right">3.1880</td>
+</tr>
+<tr class="odd">
+<td align="left">dense low-rank SVD</td>
+<td align="right">1.31100</td>
+<td align="right">0.09404</td>
+<td align="right">0.5901</td>
+<td align="right">0.5942</td>
+</tr>
+<tr class="even">
+<td align="left">tall sparse SVD</td>
+<td align="right">0.01906</td>
+<td align="right">0.02502</td>
+<td align="right">0.1760</td>
+<td align="right">0.8979</td>
+</tr>
+<tr class="odd">
+<td align="left">wide sparse SVD</td>
+<td align="right">0.02360</td>
+<td align="right">0.02246</td>
+<td align="right">0.1542</td>
+<td align="right">0.9098</td>
+</tr>
+</tbody>
+</table>
+</div>
+<div id="numerical-checks" class="section level3">
+<h3>Numerical checks</h3>
+<p>The summary below reports the largest error observed across the
+methods in each case. Timing should be ignored for any case that has a
+failed method or residual check.</p>
+<table style="width:100%;">
+<caption>Numerical checks across all methods in each case.</caption>
+<colgroup>
+<col width="23%" />
+<col width="20%" />
+<col width="20%" />
+<col width="20%" />
+<col width="16%" />
+</colgroup>
+<thead>
+<tr class="header">
+<th align="left">case</th>
+<th align="center">methods completed</th>
+<th align="right">max relative error</th>
+<th align="right">max backward error</th>
+<th align="left">residual checks</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td align="left">dense Hermitian</td>
+<td align="center">3/3</td>
+<td align="right">2.46e-15</td>
+<td align="right">1.57e-11</td>
+<td align="left">all pass</td>
+</tr>
+<tr class="even">
+<td align="left">sparse path Laplacian</td>
+<td align="center">3/3</td>
+<td align="right">7.66e-15</td>
+<td align="right">8.45e-10</td>
+<td align="left">all pass</td>
+</tr>
+<tr class="odd">
+<td align="left">dense low-rank SVD</td>
+<td align="center">4/4</td>
+<td align="right">1.33e-15</td>
+<td align="right">1.17e-15</td>
+<td align="left">all pass</td>
+</tr>
+<tr class="even">
+<td align="left">tall sparse SVD</td>
+<td align="center">4/4</td>
+<td align="right">1.95e-15</td>
+<td align="right">1.49e-10</td>
+<td align="left">all pass</td>
+</tr>
+<tr class="odd">
+<td align="left">wide sparse SVD</td>
+<td align="center">4/4</td>
+<td align="right">3.46e-15</td>
+<td align="right">6.71e-10</td>
+<td align="left">all pass</td>
+</tr>
+</tbody>
+</table>
+</div>
+<div id="eigencore-planner-paths" class="section level3">
+<h3>Eigencore planner paths</h3>
+<table>
+<colgroup>
+<col width="23%" />
+<col width="68%" />
+<col width="7%" />
+</colgroup>
+<thead>
+<tr class="header">
+<th align="left">case</th>
+<th align="left">planner label</th>
+<th align="left">status</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td align="left">dense Hermitian</td>
+<td align="left">native dense Hermitian LAPACK fallback</td>
+<td align="left">ok</td>
+</tr>
+<tr class="even">
+<td align="left">sparse path Laplacian</td>
+<td align="left">native tridiagonal Hermitian shift-invert (factorized
+Lanczos)</td>
+<td align="left">ok</td>
+</tr>
+<tr class="odd">
+<td align="left">dense low-rank SVD</td>
+<td align="left">native certified Gram SVD special case</td>
+<td align="left">ok</td>
+</tr>
+<tr class="even">
+<td align="left">tall sparse SVD</td>
+<td align="left">native certified Gram SVD special case</td>
+<td align="left">ok</td>
+</tr>
+<tr class="odd">
+<td align="left">wide sparse SVD</td>
+<td align="left">native certified Gram SVD special case</td>
+<td align="left">ok</td>
+</tr>
+</tbody>
+</table>
+</div>
+</div>
+<div id="limits-of-this-comparison" class="section level2">
+<h2>Limits of this comparison</h2>
+<p>The rows above are deliberately small. They keep the vignette
+runnable, and they catch obvious problems: wrong target, broken sparse
+handling, missing vectors, certification drift, and large timing
+regressions. They do not prove large-scale speed claims.</p>
+<p>For larger sparse matrices, base R is a truth oracle only while
+<code>as.matrix(A)</code> is affordable. Studying scaling and memory
+behavior requires installed-package runs, larger fixtures, repeated
+measurements, and saved artifacts.</p>
+</div>
+<div id="run-the-larger-benchmark-scripts" class="section level2">
+<h2>Run the larger benchmark scripts</h2>
+<p>The scripts under <code>inst/benchmarks</code> run larger cases with
+stricter checks and saved outputs. Run them from an installed package
+rather than a mutable source tree:</p>
+<div class="sourceCode" id="cb3"><pre class="sourceCode sh"><code class="sourceCode bash"><span id="cb3-1"><a href="#cb3-1" tabindex="-1"></a><span class="ex">R</span> CMD INSTALL <span class="at">--library</span><span class="op">=</span>/tmp/eigencore-bench-lib .</span>
+<span id="cb3-2"><a href="#cb3-2" tabindex="-1"></a><span class="va">R_LIBS</span><span class="op">=</span>/tmp/eigencore-bench-lib <span class="dt">\</span></span>
+<span id="cb3-3"><a href="#cb3-3" tabindex="-1"></a>  <span class="ex">Rscript</span> inst/benchmarks/bench-native-hermitian-gate.R <span class="dt">\</span></span>
+<span id="cb3-4"><a href="#cb3-4" tabindex="-1"></a>  <span class="at">--strict</span> <span class="at">--save</span> <span class="at">--cases</span><span class="op">=</span>path_laplacian:1000</span></code></pre></div>
+<p>For the SVD surface, compare eigencore against <code>RSpectra</code>,
+<code>irlba</code>, and base rows where those baselines are
+meaningful:</p>
+<div class="sourceCode" id="cb4"><pre class="sourceCode sh"><code class="sourceCode bash"><span id="cb4-1"><a href="#cb4-1" tabindex="-1"></a><span class="va">R_LIBS</span><span class="op">=</span>/tmp/eigencore-bench-lib <span class="dt">\</span></span>
+<span id="cb4-2"><a href="#cb4-2" tabindex="-1"></a>  <span class="ex">Rscript</span> inst/benchmarks/bench-svd-surface.R <span class="dt">\</span></span>
+<span id="cb4-3"><a href="#cb4-3" tabindex="-1"></a>  <span class="at">--iterations</span><span class="op">=</span>1 <span class="at">--h-candidate</span> <span class="dt">\</span></span>
+<span id="cb4-4"><a href="#cb4-4" tabindex="-1"></a>  <span class="at">--methods</span><span class="op">=</span>eigencore,RSpectra,irlba,base <span class="dt">\</span></span>
+<span id="cb4-5"><a href="#cb4-5" tabindex="-1"></a>  <span class="at">--cases</span><span class="op">=</span>tall_sparse,wide_sparse <span class="dt">\</span></span>
+<span id="cb4-6"><a href="#cb4-6" tabindex="-1"></a>  <span class="at">--subject</span><span class="op">=</span>eigencore <span class="at">--strict</span> <span class="at">--save</span></span></code></pre></div>
+<p>Those scripts add strict pass/fail gates, larger sparse fixtures,
+saved RDS artifacts, memory ratios, and planner-provenance checks. Use
+<code>docs/v1-benchmark-manifest.md</code> for the current release-gate
+inventory and <code>docs/post-v1-benchmark-gates.md</code> for
+future-promotion gates.</p>
 </div>
 
 

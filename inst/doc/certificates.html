@@ -1791,8 +1791,6 @@ states</a></li>
 <li><a href="#comparing-eigencore-certificates-to-rspectra-diagnostics" id="toc-comparing-eigencore-certificates-to-rspectra-diagnostics">Comparing
 eigencore certificates to RSpectra diagnostics</a></li>
 <li><a href="#cheat-sheet" id="toc-cheat-sheet">Cheat sheet</a></li>
-<li><a href="#where-to-go-next" id="toc-where-to-go-next">Where to go
-next</a></li>
 </ul>
 </div>
 
@@ -1804,6 +1802,9 @@ the numbers are, not just what they are. Reading the certificate takes
 yourself to be sure.”</p>
 <p>This vignette walks through the certificate’s fields, the three
 things they measure, and what to do when one of them fails.</p>
+<p>For the V2 CRAN release, a certificate is not just display metadata.
+It is the evidence boundary that keeps promoted native paths, reference
+fallbacks, and V3 deferrals honest.</p>
 <div class="sourceCode" id="cb1"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb1-1"><a href="#cb1-1" tabindex="-1"></a><span class="fu">library</span>(eigencore)</span></code></pre></div>
 <div id="anatomy-of-a-certificate" class="section level2">
 <h2>Anatomy of a certificate</h2>
@@ -1825,16 +1826,37 @@ things they measure, and what to do when one of them fails.</p>
 <span id="cb2-16"><a href="#cb2-16" tabindex="-1"></a><span class="co">#&gt;   max orthogonality loss: 2.220446e-15 </span></span>
 <span id="cb2-17"><a href="#cb2-17" tabindex="-1"></a><span class="co">#&gt;   orthogonality tolerance: 1.490116e-08 </span></span>
 <span id="cb2-18"><a href="#cb2-18" tabindex="-1"></a><span class="co">#&gt;   orthogonality required: TRUE</span></span></code></pre></div>
-<p>The fields you act on, in order:</p>
+<p>The fields, in order:</p>
 <ul>
 <li><strong><code>passed</code></strong> — overall verdict.
-<code>TRUE</code> means every requested pair’s backward error is at or
-below <code>tolerance</code>, the required orthogonality check passes,
-and the norm used to build the scale is exact rather than estimated. The
-absolute residual is recorded, but it is not compared directly with
-<code>tolerance</code>.</li>
+<code>TRUE</code> means every requested pair satisfies every check
+(residual, backward error, orthogonality) and the norm bound used to
+build the scale is exact, not estimated.</li>
 <li><strong><code>tolerance</code></strong> — the user-requested
 tolerance. Defaults to <code>1e-8</code>.</li>
+<li><strong><code>certificate_type</code></strong> — provenance: how the
+certificate was constructed. <code>&quot;residual_backward_error&quot;</code>
+means residuals are based on direct recomputation or native solver
+output, scaled by the shared backward-error denominator.
+<code>&quot;uncomputed&quot;</code> means vectors were not requested, so no
+certificate is possible.</li>
+<li><strong><code>norm_bound_type</code></strong> — what was used as the
+norm in the scale. Common values:
+<ul>
+<li><code>frobenius_exact</code> — the Frobenius norm of an explicit
+dense matrix.</li>
+<li><code>frobenius_metadata</code> — exact Frobenius norm derived from
+sparse/diagonal metadata.</li>
+<li><code>identity_exact</code> — the standard problem
+<code>B = I</code>.</li>
+<li><code>frobenius_hutchinson_estimate</code> — a stochastic Hutchinson
+estimate, used for matrix-free operators that do not expose a norm.</li>
+</ul></li>
+<li><strong><code>scale_is_estimate</code></strong> — <code>TRUE</code>
+whenever the norm bound is stochastic. When this is <code>TRUE</code>,
+eigencore <em>withholds</em> <code>passed</code> even if every residual
+is below tolerance, because the denominator of the backward-error ratio
+is itself uncertain.</li>
 <li><strong><code>max_residual</code></strong> — the worst absolute
 residual <code>||A v - lambda v||</code> (or
 <code>||A v - lambda B v||</code> for generalized problems) across the
@@ -1848,15 +1870,9 @@ entry of <code>|V* V - I|</code> (or <code>|V* B V - I|</code> in
 B-inner-product problems).</li>
 <li><strong><code>failed_indices</code></strong> — which pairs failed.
 Empty when <code>passed = TRUE</code>.</li>
+<li><strong><code>notes</code></strong> — free-form provenance text,
+used to explain unusual states.</li>
 </ul>
-<p>Two more fields explain <em>how</em> the verdict was reached rather
-than what it is: <code>norm_bound_type</code> names the scale used to
-compute backward error, and <code>scale_is_estimate</code> flags when
-that scale is itself a stochastic estimate rather than an exact bound —
-the “Withheld” section below shows exactly what that means for
-<code>passed</code>. <code>certificate_type</code> and
-<code>notes</code> carry provenance text for unusual states.
-<code>?certificate</code> documents every field.</p>
 <p>The <code>max_*</code> fields are summaries. The certificate also
 keeps the underlying <em>per-pair</em> vectors
 (<code>cert$backward_error</code>, <code>cert$converged</code>), so you
@@ -1867,8 +1883,8 @@ barely missed:</p>
 <p class="caption">
 Per-pair backward error for the five returned eigenpairs. The
 <code>max_backward_error</code> field is simply the height of the
-tallest stem; <code>passed</code> is TRUE because every stem falls below
-the tolerance line.
+tallest stem; <code>passed</code> is TRUE because every stem clears the
+tolerance line.
 </p>
 </div>
 </div>
@@ -1948,14 +1964,13 @@ it under a tight iteration budget (red, failed).
 <span id="cb4-4"><a href="#cb4-4" tabindex="-1"></a><span class="co">#&gt; [1] &quot;frobenius_exact+identity_exact&quot;</span></span>
 <span id="cb4-5"><a href="#cb4-5" tabindex="-1"></a>fit_pass<span class="sc">$</span>certificate<span class="sc">$</span>scale_is_estimate</span>
 <span id="cb4-6"><a href="#cb4-6" tabindex="-1"></a><span class="co">#&gt; [1] FALSE</span></span></code></pre></div>
-<p>This is the easy case. Every backward error is below tolerance,
-orthogonality is near machine precision, and the norm used to scale the
-backward error is the <em>exact</em> Frobenius norm — no stochastic
-component. The absolute residuals need not themselves be below the
-dimensionless backward-error tolerance.</p>
+<p>This is the easy case. Every residual is below tolerance,
+orthogonality is near machine precision, and the norm bound used to
+scale the backward error is the <em>exact</em> Frobenius norm — no
+stochastic component.</p>
 </div>
-<div id="failed-backward-error-too-large" class="section level3">
-<h3>Failed: backward error too large</h3>
+<div id="failed-residual-too-large" class="section level3">
+<h3>Failed: residual too large</h3>
 <p>The right-hand panel above is a genuine failure. The smallest
 eigenvalues of <code>A</code> sit in a dense cluster just above 1, so
 they need many more iterations than the well-separated largest ones.
@@ -1992,27 +2007,13 @@ enough.</p>
 </div>
 <div id="withheld-stochastic-norm-in-the-denominator" class="section level3">
 <h3>Withheld: stochastic norm in the denominator</h3>
-<p><code>norm_bound_type</code> names what the certificate used as the
-scale in the backward-error ratio. The common values, from most to least
-trustworthy:</p>
-<ul>
-<li><code>frobenius_exact</code> — the Frobenius norm of an explicit
-dense matrix.</li>
-<li><code>frobenius_metadata</code> — exact Frobenius norm derived from
-sparse/diagonal metadata.</li>
-<li><code>identity_exact</code> — the standard problem
-<code>B = I</code>.</li>
-<li><code>frobenius_hutchinson_estimate</code> — a stochastic Hutchinson
-estimate, used for matrix-free operators that do not expose a norm.</li>
-</ul>
 <p>A matrix-free operator (one wrapped via
 <code>linear_operator()</code> with no exact norm metadata) forces
-eigencore onto that last, stochastic estimate of <code>||A||</code>.
+eigencore onto a Hutchinson stochastic estimate of <code>||A||</code>.
 Because the <em>denominator</em> of the backward-error ratio is then a
 sample, not a deterministic upper bound, eigencore <em>withholds</em>
 <code>passed</code> even if every sampled residual ratio is below
-<code>tol</code> — this is what <code>scale_is_estimate</code>
-flags:</p>
+<code>tol</code>:</p>
 <div class="sourceCode" id="cb7"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb7-1"><a href="#cb7-1" tabindex="-1"></a><span class="fu">set.seed</span>(<span class="dv">2</span>)</span>
 <span id="cb7-2"><a href="#cb7-2" tabindex="-1"></a>op <span class="ot">&lt;-</span> <span class="fu">linear_operator</span>(</span>
 <span id="cb7-3"><a href="#cb7-3" tabindex="-1"></a>  <span class="at">dim =</span> <span class="fu">c</span>(n, n),</span>
@@ -2036,11 +2037,11 @@ flags:</p>
 <span id="cb7-21"><a href="#cb7-21" tabindex="-1"></a><span class="co">#&gt; [1] FALSE</span></span>
 <span id="cb7-22"><a href="#cb7-22" tabindex="-1"></a>fit_mf<span class="sc">$</span>certificate<span class="sc">$</span>notes</span>
 <span id="cb7-23"><a href="#cb7-23" tabindex="-1"></a><span class="co">#&gt; [1] &quot;certificate scale uses a stochastic norm estimate; passed is withheld&quot;</span></span></code></pre></div>
-<p>This callback operator does not expose exact norm metadata, so
-eigencore falls back to a Hutchinson stochastic estimate. Accordingly,
-the residual and orthogonality checks are consistent with convergence,
-but <code>passed</code> is withheld because the certificate scale is
-estimated rather than exact.</p>
+<p>eigencore does not have a clean Frobenius bound for this operator
+without paying for a full second pass over the matrix, so it falls back
+to a Hutchinson stochastic estimate. The honest output is “all evidence
+is consistent with convergence, but the certificate was not produced by
+an exact bound.”</p>
 <p>What to do: if you need a hard <code>passed = TRUE</code>, switch to
 a problem class where eigencore can carry exact norm metadata (built-in
 dense / <code>dgCMatrix</code> / <code>ddiMatrix</code> operators), or
@@ -2123,9 +2124,9 @@ sites.</p>
 <tr class="even">
 <td><code>passed = FALSE</code>, <code>scale_is_estimate = FALSE</code>,
 <code>failed_indices</code> non-empty</td>
-<td>Some returned pairs exceed the backward-error tolerance.</td>
-<td>Inspect convergence history, then consider more iterations, a
-different tolerance, or a wider <code>k</code>.</td>
+<td>Some pairs hit <code>maxit</code> before converging.</td>
+<td>Increase <code>maxit</code>, raise <code>tol</code>, or request a
+wider <code>k</code>.</td>
 </tr>
 <tr class="odd">
 <td><code>passed</code> withheld,
@@ -2143,28 +2144,20 @@ residuals tiny</td>
 eigenvalues.</td>
 </tr>
 <tr class="odd">
-<td><code>failed_indices</code> contains particular positions</td>
-<td>Those returned pairs missed the tolerance; index position alone does
-not identify the cause.</td>
-<td>Inspect <code>convergence_history</code> and the requested target
-before changing solver controls.</td>
+<td><code>failed_indices</code> is the <em>first</em> few pairs</td>
+<td>Convergence has not started yet.</td>
+<td>Almost certainly a <code>maxit</code> problem.</td>
+</tr>
+<tr class="even">
+<td><code>failed_indices</code> is the <em>last</em> few pairs</td>
+<td>Convergence stalled near the requested cluster.</td>
+<td>Increase <code>k</code>, request a wider window, or use
+<code>lobpcg()</code> with a preconditioner.</td>
 </tr>
 </tbody>
 </table>
 <p>The certificate is the bridge between “I called a solver” and “I have
 a trustworthy partial spectrum.” Read it.</p>
-</div>
-<div id="where-to-go-next" class="section level2">
-<h2>Where to go next</h2>
-<ul>
-<li><code>vignette(&quot;sparse-pca&quot;)</code> shows a realistic withheld
-certificate in context — the current centered sparse operator does not
-propagate an exact norm, so certification uses a stochastic estimate
-unless exact metadata is supplied.</li>
-<li><code>vignette(&quot;eigencore&quot;)</code> and
-<code>vignette(&quot;generalized-eigenproblems&quot;)</code> cover the workflows
-that produce the certificates read here.</li>
-</ul>
 </div>
 
 

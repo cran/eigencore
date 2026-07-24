@@ -1,27 +1,7 @@
----
-title: "Benchmarks: what we measure and what it means"
-output:
-  rmarkdown::html_document:
-    toc: yes
-    toc_depth: 2
-    css: albers.css
-    includes:
-      in_header: albers-header.html
-params:
-  family: lapis
-  preset: homage
-resource_files:
-- albers.css
-- albers.js
-- albers-header.html
-- fonts
----
+params <-
+list(family = "lapis", preset = "homage")
 
-This is a pkgdown-only article, not a CRAN vignette: it runs `bench::mark()`
-at build time and is intentionally excluded from `R CMD check` (see
-`vignettes/articles/` in `.Rbuildignore`).
-
-```{r setup-opts, include = FALSE}
+## ----setup-opts, include = FALSE----------------------------------------------
 knitr::opts_chunk$set(
   collapse = TRUE,
   comment = "#>",
@@ -42,9 +22,8 @@ benchmark_ready <- all(vapply(
 ))
 benchmark_iterations <- 3L
 options(knitr.kable.NA = "not run")
-```
 
-```{r albers-classes, echo=FALSE, results='asis'}
+## ----albers-classes, echo=FALSE, results='asis'-------------------------------
 cat(sprintf(
   paste0(
     '<script>document.addEventListener("DOMContentLoaded",function(){',
@@ -55,9 +34,8 @@ cat(sprintf(
   params$family,
   params$preset
 ))
-```
 
-```{r helpers, include = FALSE}
+## ----helpers, include = FALSE-------------------------------------------------
 `%||%` <- function(x, y) if (is.null(x)) y else x
 
 fro_norm <- function(A) {
@@ -79,8 +57,7 @@ eigen_backward_error <- function(A, values, vectors) {
   values <- Re(values)
   vectors <- as.matrix(vectors)
   residual <- A_dense %*% vectors - vectors %*% diag(values, nrow = length(values))
-  vector_norm <- sqrt(colSums(abs(vectors)^2))
-  scale <- (fro_norm(A_dense) + abs(values)) * vector_norm
+  scale <- fro_norm(A_dense) + abs(values)
   max(sqrt(colSums(abs(residual)^2)) / pmax(scale, .Machine$double.eps))
 }
 
@@ -92,7 +69,7 @@ svd_backward_error <- function(A, d, u, v) {
   left_residual <- A_dense %*% v - u %*% diag(d, nrow = length(d))
   right_residual <- t(A_dense) %*% u - v %*% diag(d, nrow = length(d))
   residual <- sqrt(colSums(abs(left_residual)^2) + colSums(abs(right_residual)^2))
-  max(residual / pmax(fro_norm(A_dense), .Machine$double.eps))
+  max(residual / pmax(fro_norm(A_dense) + d, .Machine$double.eps))
 }
 
 bench_eval <- function(expr, iterations = benchmark_iterations) {
@@ -316,25 +293,11 @@ quality_table <- function(rows) {
     )
   }))
 }
-```
 
-This vignette runs five small eigenvalue and SVD cases with eigencore,
-`RSpectra`, `irlba`, and base R. The matrices are intentionally small and each
-method is timed three times so the article remains practical to rebuild.
-Results describe one render on one machine; they are not evidence of package
-rankings or scaling behavior.
-
-```{r setup}
+## ----setup--------------------------------------------------------------------
 library(eigencore)
-```
 
-## What is included?
-
-Dense and sparse inputs exercise different code paths, and SVD has different
-comparison methods than Hermitian eigenproblems. The smoke suite covers these
-five cases:
-
-```{r regimes}
+## ----regimes------------------------------------------------------------------
 benchmark_regimes <- data.frame(
   regime = c(
     "dense Hermitian",
@@ -352,27 +315,8 @@ benchmark_regimes <- data.frame(
                        "eigencore, RSpectra, irlba, base")
 )
 knitr::kable(benchmark_regimes)
-```
 
-Base R supplies the dense reference values. For sparse matrices it converts
-the input with `as.matrix()`, so its timing and memory results apply only to
-these small cases. `irlba` appears only in the SVD cases.
-
-## What is recorded?
-
-Each row records four things:
-
-- median elapsed time from `bench::mark()`;
-- allocated memory reported by `bench`;
-- relative error against a dense base truth for the requested values;
-- an explicit residual/backward-error check on the returned vectors.
-
-For eigencore, the planner label identifies the implementation used in each
-case.
-
-## Results from this render
-
-```{r build-cases, eval = benchmark_ready, include = FALSE}
+## ----build-cases, eval = benchmark_ready, include = FALSE---------------------
 set.seed(1001)
 bench_cases <- list(
   dense_hermitian = make_dense_hermitian(120L, seed = 1001L),
@@ -381,9 +325,8 @@ bench_cases <- list(
   tall_sparse_svd = Matrix::rsparsematrix(320L, 60L, density = 0.035),
   wide_sparse_svd = Matrix::rsparsematrix(60L, 320L, density = 0.035)
 )
-```
 
-```{r run-benchmarks, eval = benchmark_ready, include = FALSE}
+## ----run-benchmarks, eval = benchmark_ready, include = FALSE------------------
 benchmark_rows <- rbind(
   eigen_rows("dense Hermitian", bench_cases$dense_hermitian,
              k = 6L, seed = 2001L),
@@ -399,20 +342,8 @@ benchmark_rows <- rbind(
 stopifnot(all(is.finite(benchmark_rows$median_ms[benchmark_rows$status == "ok"])))
 stopifnot(all(is.finite(benchmark_rows$rel_error[benchmark_rows$status == "ok"])))
 stopifnot(all(is.finite(benchmark_rows$backward_error[benchmark_rows$status == "ok"])))
-```
 
-### Elapsed time
-
-The entries are median solver-call milliseconds; lower values are better. An
-eigencore solver call includes its native certificate. The external calls do
-not, and the shared residual check used elsewhere in this vignette runs after
-the timer. These smoke timings therefore describe call overhead, not a common
-time-to-certified-answer. The installed benchmark scripts report both raw
-solver time and a common eigencore-certified total. The `lowest_median` column
-is selected from unrounded measurements and reports the smallest value in each
-row.
-
-```{r timing-table, eval = benchmark_ready, echo = FALSE}
+## ----timing-table, eval = benchmark_ready, echo = FALSE-----------------------
 timing_rows <- timing_table(benchmark_rows)
 knitr::kable(
   timing_rows,
@@ -421,9 +352,8 @@ knitr::kable(
   caption = paste("Median solver-call time in milliseconds from",
                   benchmark_iterations, "iterations per method.")
 )
-```
 
-```{r timing-summary, eval = benchmark_ready, echo = FALSE, results = 'asis'}
+## ----timing-summary, eval = benchmark_ready, echo = FALSE, results = 'asis'----
 eigencore_lowest <- sum(timing_rows$lowest_median == "eigencore")
 cat(sprintf(
   paste0(
@@ -434,55 +364,8 @@ cat(sprintf(
   eigencore_lowest,
   nrow(timing_rows)
 ))
-```
 
-### Why can larger cases look different?
-
-The smoke cases above are small enough that fixed work matters: dispatch,
-result construction, certification, and the dense eigensolve for a bounded
-Gram matrix can be a substantial fraction of total time. They are useful for
-checking behavior, but they are poor evidence about scaling.
-
-For a highly rectangular sparse SVD, eigencore can form the smaller Gram
-problem and certify the resulting triplets in the original coordinates. If the
-smaller dimension stays bounded while the long dimension grows, the Gram
-eigensolve retains the same dimension while iterative methods perform more
-expensive matrix-vector products. A crossover is therefore plausible. The
-installed large endpoint cases show that eigencore can win in this regime, but
-those endpoints do not locate a crossover because their dimensions, density,
-rank, and random fixture all change together. The controlled mode of
-`bench-svd-gram-cutoff.R` fixes the small side, rank, density, and a nested
-sparse fixture while varying only the long side, and reports raw solver and
-common certified-total ratios separately.
-
-In the 2026-07-15 installed five-iteration sweep with small side 90, the
-certified-total ratio crossed above one by long side 5,000 in both
-orientations. The raw-call ratio crossed there for the wide case and by 25,000
-for the tall case. These are machine-specific release measurements, not a
-universal crossover constant.
-
-This does not mean that increasing either matrix dimension helps. The current
-planner limits the smaller dimension to 512 for tall matrices and 1024 for
-wide matrices, and also checks aspect ratio, requested-rank fraction, and a
-memory budget. The repository's cutoff evidence is mixed outside the core
-regime: increasing the smaller side can remove the advantage, particularly for
-tall matrices. The current full endpoint cases are `100000 x 500` and its
-transpose; see the
-[benchmark manifest](https://github.com/bbuchsbaum/eigencore/blob/main/docs/v1-benchmark-manifest.md)
-for the installed evidence and exact commands.
-
-The larger benchmark scripts pass the requested tolerance to RSpectra and
-irlba, then recompute eigencore certificates for all external results. They
-retain both raw solver time and common time through certification. A row that
-still fails the requested certificate is excluded from time-to-certified-answer
-claims rather than being treated as a slow certified result.
-
-### Allocated memory
-
-These values are megabytes allocated during the timed expression. They do not
-measure peak resident memory.
-
-```{r memory-table, eval = benchmark_ready, echo = FALSE}
+## ----memory-table, eval = benchmark_ready, echo = FALSE-----------------------
 memory_rows <- metric_table(benchmark_rows, "mem_mb")
 knitr::kable(
   memory_rows,
@@ -490,15 +373,8 @@ knitr::kable(
   align = c("l", "r", "r", "r", "r"),
   caption = "Allocated memory in megabytes."
 )
-```
 
-### Numerical checks
-
-The summary below reports the largest error observed across the methods in
-each case. Timing should be ignored for any case that has a failed method or
-residual check.
-
-```{r quality-table, eval = benchmark_ready, echo = FALSE}
+## ----quality-table, eval = benchmark_ready, echo = FALSE----------------------
 quality_rows <- quality_table(benchmark_rows)
 knitr::kable(
   quality_rows,
@@ -507,11 +383,8 @@ knitr::kable(
   align = c("l", "c", "r", "r", "l"),
   caption = "Numerical checks across all methods in each case."
 )
-```
 
-### Eigencore planner paths
-
-```{r planner-table, eval = benchmark_ready, echo = FALSE}
+## ----planner-table, eval = benchmark_ready, echo = FALSE----------------------
 planner_rows <- benchmark_rows[
   benchmark_rows$method == "eigencore",
   c("regime", "eigencore_label", "status"),
@@ -523,45 +396,4 @@ knitr::kable(
   col.names = c("case", "planner label", "status"),
   align = c("l", "l", "l")
 )
-```
 
-## Limits of this comparison
-
-The rows above are deliberately small. They keep the vignette runnable, and
-they catch obvious problems: wrong target, broken sparse handling, missing
-vectors, certification drift, and large timing regressions. They do not prove
-large-scale speed claims.
-
-For larger sparse matrices, base R is a truth oracle only while `as.matrix(A)`
-is affordable. Studying scaling and memory behavior requires installed-package
-runs, larger fixtures, repeated measurements, and saved artifacts.
-
-## Run the larger benchmark scripts
-
-The scripts under `inst/benchmarks` run larger cases with stricter checks and
-saved outputs. Run them from an installed package rather than a mutable source
-tree:
-
-```sh
-R CMD INSTALL --library=/tmp/eigencore-bench-lib .
-R_LIBS=/tmp/eigencore-bench-lib \
-  Rscript inst/benchmarks/bench-native-hermitian-gate.R \
-  --strict --save --cases=path_laplacian:1000
-```
-
-For the SVD surface, compare eigencore against `RSpectra`, `irlba`, and base
-rows where those baselines are meaningful:
-
-```sh
-R_LIBS=/tmp/eigencore-bench-lib \
-  Rscript inst/benchmarks/bench-svd-surface.R \
-  --iterations=1 --h-candidate \
-  --methods=eigencore,RSpectra,irlba,base \
-  --cases=tall_sparse,wide_sparse \
-  --subject=eigencore --strict --save
-```
-
-Those scripts add strict pass/fail gates, larger sparse fixtures, saved RDS
-artifacts, memory ratios, and planner-provenance checks. Use
-`docs/v1-benchmark-manifest.md` for the current release-gate inventory and
-`docs/post-v1-benchmark-gates.md` for future-promotion gates.

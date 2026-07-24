@@ -3,7 +3,7 @@ title: 'Certificates: reading the numerical evidence'
 output:
   rmarkdown::html_vignette:
     toc: yes
-    toc_depth: 2
+    toc_depth: 2.0
     css: albers.css
     includes:
       in_header: albers-header.html
@@ -50,9 +50,7 @@ cat(sprintf(
 ```
 
 ```{r helpers, include = FALSE}
-# Shared plotting helper. Kept out of the reader's view: the reader sees
-# the API call and the picture, never the plotting boilerplate.
-ec_blue <- "#2166ac"; ec_red <- "#b2182b"; ec_tol <- "#ef8a62"
+ec_blue <- "#2166ac"; ec_red <- "#b2182b"; ec_tol <- "#ef8a62"; ec_grey <- "grey78"
 
 # Per-pair backward error as a stem/dot plot, against the tolerance line.
 # Converged pairs are blue, failed pairs red.
@@ -86,6 +84,10 @@ the certificate takes 30 seconds and replaces the usual ritual of
 This vignette walks through the certificate's fields, the three things they
 measure, and what to do when one of them fails.
 
+For the V2 CRAN release, a certificate is not just display metadata. It is the
+evidence boundary that keeps promoted native paths, reference fallbacks, and V3
+deferrals honest.
+
 ```{r setup}
 library(eigencore)
 ```
@@ -102,14 +104,29 @@ cert <- fit$certificate
 cert
 ```
 
-The fields you act on, in order:
+The fields, in order:
 
-- **`passed`** — overall verdict. `TRUE` means every requested pair's backward
-  error is at or below `tolerance`, the required orthogonality check passes,
-  and the norm used to build the scale is exact rather than estimated. The
-  absolute residual is recorded, but it is not compared directly with
-  `tolerance`.
+- **`passed`** — overall verdict. `TRUE` means every requested pair satisfies
+  every check (residual, backward error, orthogonality) and the norm bound
+  used to build the scale is exact, not estimated.
 - **`tolerance`** — the user-requested tolerance. Defaults to `1e-8`.
+- **`certificate_type`** — provenance: how the certificate was constructed.
+  `"residual_backward_error"` means residuals are based on direct
+  recomputation or native solver output, scaled by the shared backward-error
+  denominator. `"uncomputed"` means vectors were not requested, so no
+  certificate is possible.
+- **`norm_bound_type`** — what was used as the norm in the scale. Common
+  values:
+  - `frobenius_exact` — the Frobenius norm of an explicit dense matrix.
+  - `frobenius_metadata` — exact Frobenius norm derived from sparse/diagonal
+    metadata.
+  - `identity_exact` — the standard problem `B = I`.
+  - `frobenius_hutchinson_estimate` — a stochastic Hutchinson estimate, used
+    for matrix-free operators that do not expose a norm.
+- **`scale_is_estimate`** — `TRUE` whenever the norm bound is stochastic.
+  When this is `TRUE`, eigencore *withholds* `passed` even if every residual
+  is below tolerance, because the denominator of the backward-error ratio is
+  itself uncertain.
 - **`max_residual`** — the worst absolute residual `||A v - lambda v||` (or
   `||A v - lambda B v||` for generalized problems) across the returned basis.
 - **`max_backward_error`** — the worst residual divided by the labelled scale.
@@ -118,19 +135,13 @@ The fields you act on, in order:
 - **`max_orthogonality_loss`** — the worst entry of `|V* V - I|` (or
   `|V* B V - I|` in B-inner-product problems).
 - **`failed_indices`** — which pairs failed. Empty when `passed = TRUE`.
-
-Two more fields explain *how* the verdict was reached rather than what it
-is: `norm_bound_type` names the scale used to compute backward error, and
-`scale_is_estimate` flags when that scale is itself a stochastic estimate
-rather than an exact bound — the "Withheld" section below shows exactly
-what that means for `passed`. `certificate_type` and `notes` carry
-provenance text for unusual states. `?certificate` documents every field.
+- **`notes`** — free-form provenance text, used to explain unusual states.
 
 The `max_*` fields are summaries. The certificate also keeps the underlying
 *per-pair* vectors (`cert$backward_error`, `cert$converged`), so you can see at
 a glance whether the whole basis cleared the bar or just barely missed:
 
-```{r anatomy-bars, echo = FALSE, fig.cap = "Per-pair backward error for the five returned eigenpairs. The `max_backward_error` field is simply the height of the tallest stem; `passed` is TRUE because every stem falls below the tolerance line.", fig.alt = "Stem plot of backward error for five eigenpairs on a log scale, all falling well below the dashed tolerance line."}
+```{r anatomy-bars, echo = FALSE, fig.cap = "Per-pair backward error for the five returned eigenpairs. The `max_backward_error` field is simply the height of the tallest stem; `passed` is TRUE because every stem clears the tolerance line.", fig.alt = "Stem plot of backward error for five eigenpairs on a log scale, all falling well below the dashed tolerance line."}
 plot_backward_error(cert)
 ```
 
@@ -206,12 +217,11 @@ fit_pass$certificate$norm_bound_type
 fit_pass$certificate$scale_is_estimate
 ```
 
-This is the easy case. Every backward error is below tolerance, orthogonality
-is near machine precision, and the norm used to scale the backward error is
-the *exact* Frobenius norm — no stochastic component. The absolute residuals
-need not themselves be below the dimensionless backward-error tolerance.
+This is the easy case. Every residual is below tolerance, orthogonality is
+near machine precision, and the norm bound used to scale the backward error
+is the *exact* Frobenius norm — no stochastic component.
 
-### Failed: backward error too large
+### Failed: residual too large
 
 The right-hand panel above is a genuine failure. The smallest eigenvalues of
 `A` sit in a dense cluster just above 1, so they need many more iterations than
@@ -260,22 +270,11 @@ enough.
 
 ### Withheld: stochastic norm in the denominator
 
-`norm_bound_type` names what the certificate used as the scale in the
-backward-error ratio. The common values, from most to least trustworthy:
-
-- `frobenius_exact` — the Frobenius norm of an explicit dense matrix.
-- `frobenius_metadata` — exact Frobenius norm derived from sparse/diagonal
-  metadata.
-- `identity_exact` — the standard problem `B = I`.
-- `frobenius_hutchinson_estimate` — a stochastic Hutchinson estimate, used
-  for matrix-free operators that do not expose a norm.
-
 A matrix-free operator (one wrapped via `linear_operator()` with no exact norm
-metadata) forces eigencore onto that last, stochastic estimate of `||A||`.
+metadata) forces eigencore onto a Hutchinson stochastic estimate of `||A||`.
 Because the *denominator* of the backward-error ratio is then a sample, not a
 deterministic upper bound, eigencore *withholds* `passed` even if every
-sampled residual ratio is below `tol` — this is what `scale_is_estimate`
-flags:
+sampled residual ratio is below `tol`:
 
 ```{r withheld}
 set.seed(2)
@@ -299,10 +298,10 @@ fit_mf$certificate$passed
 fit_mf$certificate$notes
 ```
 
-This callback operator does not expose exact norm metadata, so eigencore falls
-back to a Hutchinson stochastic estimate. Accordingly, the residual and
-orthogonality checks are consistent with convergence, but `passed` is withheld
-because the certificate scale is estimated rather than exact.
+eigencore does not have a clean Frobenius bound for this operator without
+paying for a full second pass over the matrix, so it falls back to a Hutchinson
+stochastic estimate. The honest output is "all evidence is consistent with
+convergence, but the certificate was not produced by an exact bound."
 
 What to do: if you need a hard `passed = TRUE`, switch to a problem class
 where eigencore can carry exact norm metadata (built-in dense / `dgCMatrix`
@@ -352,19 +351,11 @@ without changing call sites.
 | You see                             | What it means                                                            | What to do                                                |
 |-------------------------------------|--------------------------------------------------------------------------|-----------------------------------------------------------|
 | `passed = TRUE`, `scale_is_estimate = FALSE` | Trust the result.                                                         | Use the values/vectors.                                    |
-| `passed = FALSE`, `scale_is_estimate = FALSE`, `failed_indices` non-empty | Some returned pairs exceed the backward-error tolerance.                    | Inspect convergence history, then consider more iterations, a different tolerance, or a wider `k`. |
+| `passed = FALSE`, `scale_is_estimate = FALSE`, `failed_indices` non-empty | Some pairs hit `maxit` before converging.                                  | Increase `maxit`, raise `tol`, or request a wider `k`.    |
 | `passed` withheld, `scale_is_estimate = TRUE` | Norm bound is stochastic; evidence is consistent with convergence.        | Use a problem class with deterministic norm metadata, or run a verification pass. |
 | `max_orthogonality_loss` near `sqrt(eps)` but residuals tiny | Iterative drift; clustered eigenvalues at risk of duplicates.             | Increase `maxit`; check whether there are repeated eigenvalues. |
-| `failed_indices` contains particular positions | Those returned pairs missed the tolerance; index position alone does not identify the cause. | Inspect `convergence_history` and the requested target before changing solver controls. |
+| `failed_indices` is the *first* few pairs | Convergence has not started yet.                                          | Almost certainly a `maxit` problem.                       |
+| `failed_indices` is the *last* few pairs | Convergence stalled near the requested cluster.                           | Increase `k`, request a wider window, or use `lobpcg()` with a preconditioner. |
 
 The certificate is the bridge between "I called a solver" and "I have a
 trustworthy partial spectrum." Read it.
-
-## Where to go next
-
-- `vignette("sparse-pca")` shows a realistic withheld certificate in
-  context — the current centered sparse operator does not propagate an exact
-  norm, so certification uses a stochastic estimate unless exact metadata is
-  supplied.
-- `vignette("eigencore")` and `vignette("generalized-eigenproblems")` cover
-  the workflows that produce the certificates read here.
