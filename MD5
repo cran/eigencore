@@ -1,7 +1,7 @@
-cedf839eb9c75a0cf70234142723e1fd *DESCRIPTION
+00c65512a4f5536d5d76b9f0f44a15ec *DESCRIPTION
 87d0979e9e9844083f4d853b44e361cb *LICENSE
 b75ba97251adf885ba54d8467f67662a *NAMESPACE
-aaa8d9e0f55877431f10dd2cb433f69b *NEWS.md
+4271388b654a91aa4666e1ae8b5b40b8 *NEWS.md
 a003a54d68369d17a3ae7cca936aac31 *R/certification.R
 0ca245c0a594f77acb8bb6f038efc6e8 *R/classes.R
 0fca70ebb0ec51e9aba5924036a8f166 *R/compatibility.R
@@ -50,7 +50,7 @@ e6d300825e4eb6144659ab3f36f63227 *inst/benchmarks/bench-nonsymmetric.R
 c85a6d6ea2c472d8c83062b5ff212a3a *inst/benchmarks/bench-performance-baseline.R
 7663b9484e56c61ab42b93c922b5e18d *inst/benchmarks/bench-post-v1-operator-sidecars.R
 cfecfeeeeff175ae6cef32af7c3019b2 *inst/benchmarks/bench-randomized-rsvd.R
-86851c2f74181b63ce324062a2c79f43 *inst/benchmarks/bench-readme.R
+0f739179fca6bc2ce2a4a5f69a2a36e9 *inst/benchmarks/bench-readme.R
 8241724abbf447cc396cea4251af0034 *inst/benchmarks/bench-shift-invert.R
 f3cce5aa8754de30ccab6894d7c00e40 *inst/benchmarks/bench-svd-gram-cutoff.R
 4a22cc2738f7ebb30b620aee186a63c9 *inst/benchmarks/bench-svd-surface.R
@@ -58,9 +58,9 @@ d346cb571ab0c760c45d032f83b02352 *inst/benchmarks/bench-svd-tallskinny.R
 e1ebed7a649163414dcddd4a4b16a862 *inst/benchmarks/bench-tiny-gram-eigensolvers.R
 de0c2b35812c5aa66000302dc87e4892 *inst/benchmarks/post-v1-gate-manifest.R
 babe4dd9b9017df8e79c965a3876ea4f *inst/benchmarks/run-post-v1-gates.R
-15be234c131e015c055b4fa631ae26fa *inst/doc/benchmarks.R
-caaa9b6b482ac34af0f17e7c89a7010b *inst/doc/benchmarks.Rmd
-e246a5258cc3c7751e5f9761191cf12a *inst/doc/benchmarks.html
+7818366bdd05da1da4827f33aa924329 *inst/doc/benchmarks.R
+861fc42fa444051b3192da6ca2e5bc1f *inst/doc/benchmarks.Rmd
+8ba4e7b76c8462cd2d53e133f71228a0 *inst/doc/benchmarks.html
 982566966f04e0dcd576c7130ab266e5 *inst/doc/certificates.R
 0b7b08a6941c13ea30c319d58ea49bd9 *inst/doc/certificates.Rmd
 9be60fc6f160427070e73ec3ff80b3da *inst/doc/certificates.html
@@ -181,6 +181,7 @@ dbd31fe6504438f7921f6dd27bffedac *tests/testthat/test-generalized-svd.R
 43e630351dd1c24342f5fa3ba6bb526c *tests/testthat/test-operator-algebra.R
 01c43649bea8d566ccc8f354759db635 *tests/testthat/test-operator.R
 fbd2536edc95cdd1f7cf92072e70b12b *tests/testthat/test-orthogonalization.R
+0f1adab40f002a2f358662815f6592c1 *tests/testthat/test-profmem-portability.R
 56a32c45c252d010fafdefa3cace0626 *tests/testthat/test-property-hermitian.R
 78695d31fad06c249ee655daff7787da *tests/testthat/test-property-svd.R
 f5b56e35b92349fe62d7d9f60a1ae88f *tests/testthat/test-reference-arnoldi.R
@@ -195,7 +196,7 @@ e46965795da5a2f601ac3a088f11668c *tests/testthat/test-target-taxonomy.R
 b110c447c2b6ba3f5bb9f3dc5085ca76 *vignettes/albers-header.html
 5c883cd2a20615996e506d5c3f261a11 *vignettes/albers.css
 3d318e98421c31895b9498e83d9dd888 *vignettes/albers.js
-caaa9b6b482ac34af0f17e7c89a7010b *vignettes/benchmarks.Rmd
+861fc42fa444051b3192da6ca2e5bc1f *vignettes/benchmarks.Rmd
 0b7b08a6941c13ea30c319d58ea49bd9 *vignettes/certificates.Rmd
 fadf362275eae3e482c95c2f7d063654 *vignettes/eigencore.Rmd
 c5d0fcda30d97fc3d3f21cbbf4f396b5 *vignettes/fonts/familjen-grotesk.woff2
