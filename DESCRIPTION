@@ -1,6 +1,6 @@
 Package: eigencore
 Title: Certified Partial Eigenvalue and Singular Value Computation
-Version: 1.0.2
+Version: 1.0.3
 Authors@R: c(
     person("Bradley", "Buchsbaum", role = c("aut", "cre", "cph"), email = "brad.buchsbaum@gmail.com")
   )
@@ -30,6 +30,6 @@ Config/testthat/edition: 3
 SystemRequirements: C++17
 Config/Needs/website: albersdown
 NeedsCompilation: yes
-Packaged: 2026-07-25 12:00:52 UTC; bbuchsbaum
+Packaged: 2026-08-26 13:36:50 UTC; bbuchsbaum
 Repository: CRAN
-Date/Publication: 2026-07-25 22:00:03 UTC
+Date/Publication: 2026-08-26 21:10:18 UTC

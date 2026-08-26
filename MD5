@@ -1,7 +1,7 @@
-00c65512a4f5536d5d76b9f0f44a15ec *DESCRIPTION
+637a705280cc0eb00035123b8f7dbb93 *DESCRIPTION
 87d0979e9e9844083f4d853b44e361cb *LICENSE
 b75ba97251adf885ba54d8467f67662a *NAMESPACE
-4271388b654a91aa4666e1ae8b5b40b8 *NEWS.md
+0702d4722975ec1a68d01b2409ef31fa *NEWS.md
 a003a54d68369d17a3ae7cca936aac31 *R/certification.R
 0ca245c0a594f77acb8bb6f038efc6e8 *R/classes.R
 0fca70ebb0ec51e9aba5924036a8f166 *R/compatibility.R
@@ -60,7 +60,7 @@ de0c2b35812c5aa66000302dc87e4892 *inst/benchmarks/post-v1-gate-manifest.R
 babe4dd9b9017df8e79c965a3876ea4f *inst/benchmarks/run-post-v1-gates.R
 7818366bdd05da1da4827f33aa924329 *inst/doc/benchmarks.R
 861fc42fa444051b3192da6ca2e5bc1f *inst/doc/benchmarks.Rmd
-8ba4e7b76c8462cd2d53e133f71228a0 *inst/doc/benchmarks.html
+f6d52b1dfbe0bb7971a5f3d3e5039d86 *inst/doc/benchmarks.html
 982566966f04e0dcd576c7130ab266e5 *inst/doc/certificates.R
 0b7b08a6941c13ea30c319d58ea49bd9 *inst/doc/certificates.Rmd
 9be60fc6f160427070e73ec3ff80b3da *inst/doc/certificates.html
@@ -152,7 +152,7 @@ abc610390fa827e2337fb9139b16496d *src/eigencore_common.h
 a422eb7b4a1c6c068608f8df1e93b6fd *src/gram_svd.cpp
 8c00dd26cbe5dccd9a69876e4dd842d3 *src/init.cpp
 fff30c9517c00e3698ba365d7e264576 *src/lobpcg.cpp
-5e8e3b56cf45b29a504630d5fd38e5e3 *src/native_operators.cpp
+8d58c9096d23906e1b17b2bacac26e7a *src/native_operators.cpp
 a093bb196da16d8859de39d01550e166 *src/native_operators.h
 a50cc07e83086bc8003d6b3a33e33911 *src/orthogonalization.cpp
 f03ef374b01bc4f2b1f11080a53ea7f9 *src/projection.cpp
@@ -169,6 +169,7 @@ d5148e0a550d79aaa35c47936baeb557 *tests/testthat/test-bench-smoke.R
 15223f2834ee4edd19bf162e80d7532a *tests/testthat/test-block-golub-kahan-oracle.R
 0657c58721bd510a8792b5d245d361d6 *tests/testthat/test-block-lanczos-oracle.R
 f68518b8b4f303daedcd348ce1167c96 *tests/testthat/test-block-lanczos-thick-restart.R
+c20db4ee0ded83f72eb2f5de1113eca6 *tests/testthat/test-cpp-header-hygiene.R
 899e0d3623e1ec93d2573add37f1e5d4 *tests/testthat/test-eig-full-generalized.R
 2846cd70006204f78c1732d41e12763a *tests/testthat/test-eig-full-standard.R
 2d6090085f4a8f7b1047b6b194382289 *tests/testthat/test-geigen-migration-bank.R
@@ -181,7 +182,7 @@ dbd31fe6504438f7921f6dd27bffedac *tests/testthat/test-generalized-svd.R
 43e630351dd1c24342f5fa3ba6bb526c *tests/testthat/test-operator-algebra.R
 01c43649bea8d566ccc8f354759db635 *tests/testthat/test-operator.R
 fbd2536edc95cdd1f7cf92072e70b12b *tests/testthat/test-orthogonalization.R
-0f1adab40f002a2f358662815f6592c1 *tests/testthat/test-profmem-portability.R
+718fdbf8d1da8a35f920d1412a4d8660 *tests/testthat/test-profmem-portability.R
 56a32c45c252d010fafdefa3cace0626 *tests/testthat/test-property-hermitian.R
 78695d31fad06c249ee655daff7787da *tests/testthat/test-property-svd.R
 f5b56e35b92349fe62d7d9f60a1ae88f *tests/testthat/test-reference-arnoldi.R
